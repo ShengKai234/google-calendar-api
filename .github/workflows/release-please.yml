@@ -1,0 +1,50 @@
+# Keeps one release PR open against develop (pyproject.toml's version,
+# CHANGELOG.md and .release-please-manifest.json), from the conventional
+# commits merged there. Merging that PR tags the merge commit vX.Y.Z and
+# makes a DRAFT GitHub Release; release.yml then builds its files and
+# publishes it as a pre-release. See docs/DEPLOYMENT.md.
+#
+# Uses only GITHUB_TOKEN. Needs the repository setting "Allow GitHub Actions
+# to create and approve pull requests". A tag made with GITHUB_TOKEN starts
+# no workflow, so release.yml is called from here. For the same reason CI
+# does not start by itself on the release PR.
+name: release-please
+
+on:
+  push:
+    branches: [develop]
+
+permissions: {}
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write          # the "autorelease: ..." labels
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7  # v5.0.0
+        id: release
+        with:
+          target-branch: develop
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  release:
+    needs: release-please
+    # Also when a later part of the job above failed: once the tag and the
+    # draft exist, a further run will not report them again.
+    if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}

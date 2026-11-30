@@ -357,7 +357,7 @@ venv/bin/python -m gcal_epd.main    # 畫出 preview.png；不需要面板
 
 文件有英文和繁體中文兩個版本，以英文為準。修改某個章節時，請同步修改 `.zh-TW.md` 裡對應的章節。有一個測試會檢查兩個版本的標題和圖保持一致。
 
-CI（`.github/workflows/ci.yml`）會在每個 pull request 以 Python 3.11（開發機）和 3.13（Pi）執行同樣的 `pytest -q`，並用 shellcheck 檢查 `deploy/*.sh` 和 `deploy/*/*.sh`。推送 `vX.Y.Z` tag 會執行 `.github/workflows/release.yml`，見 [docs/DEPLOYMENT.zh-TW.md](docs/DEPLOYMENT.zh-TW.md)。
+CI（`.github/workflows/ci.yml`）會在每個 pull request 以 Python 3.11（開發機）和 3.13（Pi）執行同樣的 `pytest -q`，並用 shellcheck 檢查 `deploy/*.sh` 和 `deploy/*/*.sh`。Release 來自 `develop` 上的 conventional commits：release-please 開出 release PR，合併後打上 `vX.Y.Z` tag 並執行 `.github/workflows/release.yml`，見 [docs/DEPLOYMENT.zh-TW.md](docs/DEPLOYMENT.zh-TW.md#發布-release)。
 
 ---
 
