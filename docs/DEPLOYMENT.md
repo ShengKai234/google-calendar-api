@@ -213,12 +213,13 @@ signed draft.
 **If the release-please job fails after it made the tag**, the same run
 finds the unpublished tag and calls `release.yml` for it, and so does any
 later push to `develop`, until the current version is published. So a draft
-left by a failed build is tried again on each push. Do not re-run the failed
-release-please job before the release is published (it may make a second
-draft). Until the merged release PR is marked `autorelease: tagged`,
-release-please opens no new release PR, and running the Release workflow by
-hand fails. release-please marks it on a later run, which may show as failed
-once; if it does not, change the label by hand.
+left by a failed build is tried again on each push. While the merged release
+PR is not marked `autorelease: tagged`, those runs skip release-please (it
+could make a second draft), and running the Release workflow by hand fails.
+After the release is published, release-please marks the PR on its next run,
+which may show as failed once. If the build can only be fixed by new code,
+change that label to `autorelease: tagged` by hand so release-please can
+release the fix.
 
 **A tag is published only from its release commit**: the commit on
 `develop` that changed `.release-please-manifest.json` to that version

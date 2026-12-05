@@ -155,7 +155,8 @@ def test_resume_names_the_tag_release_please_left_behind(repo, drafts, labels):
     repo.prs((merge, labels))
     repo.releases(*drafts)
     done = repo.guard("resume")
-    assert (done.returncode, done.stdout) == (0, "tag=v0.7.0\n")
+    unfinished = "" if labels == TAGGED else "unfinished=true\n"
+    assert (done.returncode, done.stdout) == (0, "tag=v0.7.0\n" + unfinished)
 
 
 @pytest.mark.parametrize("labels, tag, drafts", [
@@ -182,7 +183,7 @@ def test_resume_hands_a_wrong_tag_to_release_yml_to_refuse(repo):
     merge, _ = repo.merge_release("0.7.0")
     repo.git("tag", "v0.7.0", repo.commit("later"))
     repo.prs((merge, PENDING))
-    assert repo.guard("resume").stdout == "tag=v0.7.0\n"
+    assert repo.guard("resume").stdout == "tag=v0.7.0\nunfinished=true\n"
 
 
 def test_resume_refuses_two_releases_for_one_tag(repo):
@@ -230,11 +231,24 @@ def test_the_tag_on_github_must_still_be_the_built_commit(repo, tmp_path, annota
     assert repo.guard("check-remote-tag", "v0.7.0").returncode == 1  # deleted
 
 
-def test_the_workflows_use_the_checks():
-    root = SCRIPT.parents[1] / "workflows"
-    release = (root / "release.yml").read_text(encoding="utf-8")
-    assert "BY_HAND: ${{ !inputs.tag && '--by-hand' || '' }}" in release
-    assert release.index("check-remote-tag") < release.index("gh release create")
-    assert "--verify-tag" in release
-    planner = (root / "release-please.yml").read_text(encoding="utf-8")
-    assert planner.index("release_guard.py preflight") < planner.index("release-please-action@")
+def workflow(name):
+    return (SCRIPT.parents[1] / "workflows" / name).read_text(encoding="utf-8")
+
+
+def test_release_yml_checks_the_tag_after_uploading_and_before_publishing():
+    text = workflow("release.yml")
+    assert "BY_HAND: ${{ !inputs.tag && '--by-hand' || '' }}" in text
+    create = text.index("gh release create")
+    upload = text.index("gh release upload")
+    publish = text.index("--draft=false")
+    assert "--draft" in text[create:upload] and "--verify-tag" in text[create:upload]
+    assert create < upload < text.index("release_guard.py check-remote-tag") < publish
+
+
+def test_release_please_yml_looks_for_a_left_release_before_and_after():
+    text = workflow("release-please.yml")
+    action = text.index("release-please-action@")
+    assert text.index("release_guard.py preflight") < text.index("release_guard.py resume") < action
+    assert "if: ${{ !steps.before.outputs.unfinished }}" in text
+    after = text[action:]
+    assert after.index("git fetch --force --tags origin develop") < after.index("release_guard.py resume")

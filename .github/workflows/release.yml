@@ -90,15 +90,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The tag may have been moved or deleted during the build.
-          python .github/scripts/release_guard.py check-remote-tag "$RELEASE_TAG"
           # The list, not "view by tag": it includes drafts, and a failed
           # request stops here instead of looking like "no release yet".
           found="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
             --jq ".[] | select(.tag_name == env.RELEASE_TAG) | .draft")"
           case "$found" in
-            "")  # a tag pushed by hand
-              gh release create "$RELEASE_TAG" dist/release/* --verify-tag \
+            "")  # a tag pushed by hand: a draft first, like release-please's
+              gh release create "$RELEASE_TAG" --draft --verify-tag \
                 --title "$RELEASE_TAG" --prerelease --generate-notes
               ;;
             true)  # release-please's draft, or a run that stopped part way
@@ -107,10 +105,6 @@ jobs:
               if [ "$signed" != 0 ]; then
                 echo "The draft $RELEASE_TAG is already signed: not replacing its files."; exit 1
               fi
-              gh release upload "$RELEASE_TAG" dist/release/* --clobber
-              # Pre-release whatever the version: release-please itself
-              # marks only 0.x releases that way.
-              gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false
               ;;
             false)
               echo "$RELEASE_TAG is already published: not touching it."; exit 1
@@ -119,3 +113,9 @@ jobs:
               echo "More than one release for $RELEASE_TAG: delete the extra one by hand."; exit 1
               ;;
           esac
+          gh release upload "$RELEASE_TAG" dist/release/* --clobber
+          # The tag may have been moved or deleted during the build or upload.
+          python .github/scripts/release_guard.py check-remote-tag "$RELEASE_TAG"
+          # Pre-release whatever the version: release-please itself marks
+          # only 0.x releases that way.
+          gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false

@@ -28,8 +28,11 @@ jobs:
       issues: write          # the "autorelease: ..." labels
       pull-requests: write
     outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
+      # The tag release.yml is to publish, if any.
+      tag: >-
+        ${{ steps.release.outputs.release_created == 'true' && steps.release.outputs.tag_name
+        || steps.after.outputs.tag
+        || steps.release.conclusion == 'skipped' && steps.before.outputs.tag || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,44 +41,38 @@ jobs:
       # Before release-please changes anything: it would reuse a tag that is
       # on the wrong commit.
       - run: python3 .github/scripts/release_guard.py preflight
-      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7  # v5.0.0
-        id: release
-        with:
-          target-branch: develop
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
-
-  # release-please can fail after it made the tag and the draft, and then
-  # reports no release_created. This finds an unpublished tag for develop's
-  # version, in the same run or a later one.
-  resume:
-    needs: release-please
-    if: ${{ !cancelled() && needs.release-please.outputs.release_created != 'true' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write       # drafts are listed only to writers
-      pull-requests: read
-    outputs:
-      tag: ${{ steps.find.outputs.tag }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: develop
-          fetch-depth: 0
-      - id: find
+      # release-please can fail after it made the tag and the draft, and then
+      # reports no release_created. Look for what it left, before it can make
+      # a second draft, and again after it ran.
+      - id: before
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           found="$(python3 .github/scripts/release_guard.py resume)"
           echo "$found" >> "$GITHUB_OUTPUT"
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7  # v5.0.0
+        id: release
+        if: ${{ !steps.before.outputs.unfinished }}
+        with:
+          target-branch: develop
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      - id: after
+        if: ${{ !cancelled() && steps.release.conclusion != 'skipped' && steps.release.outputs.release_created != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --force --tags origin develop
+          found="$(python3 .github/scripts/release_guard.py resume)"
+          echo "$found" >> "$GITHUB_OUTPUT"
 
   release:
-    needs: [release-please, resume]
-    # Also when a later part of the first job failed after setting its outputs.
-    if: ${{ !cancelled() && (needs.release-please.outputs.release_created == 'true' || needs.resume.outputs.tag) }}
+    needs: release-please
+    # Also when the job above failed: it may still have a tag to publish.
+    if: ${{ !cancelled() && needs.release-please.outputs.tag }}
     permissions:
       contents: write
       pull-requests: read
     uses: ./.github/workflows/release.yml
     with:
-      tag: ${{ needs.resume.outputs.tag || needs.release-please.outputs.tag_name }}
+      tag: ${{ needs.release-please.outputs.tag }}

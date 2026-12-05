@@ -11,7 +11,9 @@ preflight                      (release-please.yml, before release-please)
     An existing tag for develop's version must be on its release commit.
 resume                         (release-please.yml)
     Prints "tag=vX.Y.Z" when that tag exists and is not published. It goes by
-    the releases, not by labels: a label can be set before anything is.
+    the releases, not by labels: a label can be set before anything is. Adds
+    "unfinished=true" while release-please would try to make the release
+    again, which could leave a second draft.
 """
 
 import json
@@ -103,7 +105,7 @@ def preflight():
 
 
 def resume():
-    tag, _ = current_tag()
+    tag, wanted = current_tag()
     if not tag:
         return  # nothing was made: release-please's next run does it all
     drafts = run(
@@ -115,6 +117,8 @@ def resume():
         sys.exit(f"More than one release for {tag}: delete the extra one by hand.")
     if drafts != ["false"]:
         print(f"tag={tag}")
+        if wanted in unfinished_commits():
+            print("unfinished=true")
 
 
 def main(argv):
