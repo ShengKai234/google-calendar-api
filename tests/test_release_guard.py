@@ -147,7 +147,8 @@ def test_a_failed_pr_lookup_stops_a_hand_pushed_tag(repo):
 
 
 @pytest.mark.parametrize("drafts", [("true",), ()], ids=["draft", "tag-only"])
-@pytest.mark.parametrize("labels", [PENDING, []], ids=["pending", "label-removed"])
+@pytest.mark.parametrize("labels", [PENDING, [], TAGGED],
+                         ids=["pending", "label-removed", "tagged"])
 def test_resume_names_the_tag_release_please_left_behind(repo, drafts, labels):
     merge, _ = repo.merge_release("0.7.0")
     repo.git("tag", "v0.7.0", merge)
@@ -158,10 +159,9 @@ def test_resume_names_the_tag_release_please_left_behind(repo, drafts, labels):
 
 
 @pytest.mark.parametrize("labels, tag, drafts", [
-    (TAGGED, True, ("true",)),    # release-please finished: a failed build is re-run by hand
     (PENDING, False, ()),         # nothing made yet: release-please retries
     (PENDING, True, ("false",)),  # already published
-], ids=["finished", "no-tag", "published"])
+], ids=["no-tag", "published"])
 def test_resume_does_nothing(repo, labels, tag, drafts):
     merge, _ = repo.merge_release("0.7.0")
     if tag:
@@ -191,3 +191,50 @@ def test_resume_refuses_two_releases_for_one_tag(repo):
     repo.prs((merge, PENDING))
     repo.releases("true", "true")
     assert repo.guard("resume").returncode == 1
+
+
+def test_preflight_passes_without_a_tag_or_with_a_right_one(repo):
+    merge, _ = repo.merge_release("0.7.0")
+    assert repo.guard("preflight").returncode == 0
+    repo.git("tag", "v0.7.0", merge)
+    assert repo.guard("preflight").returncode == 0
+
+
+def test_preflight_stops_on_a_tag_at_another_commit(repo):
+    _, branch_head = repo.merge_release("0.7.0")
+    repo.git("tag", "v0.7.0", branch_head)
+    done = repo.guard("preflight")
+    assert done.returncode == 1
+    assert "v0.7.0" in done.stderr
+
+
+def test_preflight_ignores_the_version_released_before_the_manifest(repo):
+    repo.git("tag", "v0.6.0", "HEAD~1")
+    assert repo.guard("preflight").returncode == 0
+
+
+@pytest.mark.parametrize("annotated", [False, True], ids=["light", "annotated"])
+def test_the_tag_on_github_must_still_be_the_built_commit(repo, tmp_path, annotated):
+    merge, _ = repo.merge_release("0.7.0")
+    repo.git("init", "-q", "--bare", str(tmp_path / "origin.git"))
+    repo.git("remote", "add", "origin", str(tmp_path / "origin.git"))
+    repo.git("tag", *(["-a", "-m", "t"] if annotated else []), "v0.7.0", merge)
+    repo.git("push", "-q", "origin", "develop", "v0.7.0")
+    assert repo.guard("check-remote-tag", "v0.7.0").returncode == 0
+    later = repo.commit("later")
+    assert repo.guard("check-remote-tag", "v0.7.0").returncode == 1  # HEAD differs
+    repo.git("checkout", "-q", "--detach", merge)
+    repo.git("push", "-q", "-f", "origin", f"{later}:refs/tags/v0.7.0")
+    assert repo.guard("check-remote-tag", "v0.7.0").returncode == 1  # moved
+    repo.git("push", "-q", "origin", ":refs/tags/v0.7.0")
+    assert repo.guard("check-remote-tag", "v0.7.0").returncode == 1  # deleted
+
+
+def test_the_workflows_use_the_checks():
+    root = SCRIPT.parents[1] / "workflows"
+    release = (root / "release.yml").read_text(encoding="utf-8")
+    assert "BY_HAND: ${{ !inputs.tag && '--by-hand' || '' }}" in release
+    assert release.index("check-remote-tag") < release.index("gh release create")
+    assert "--verify-tag" in release
+    planner = (root / "release-please.yml").read_text(encoding="utf-8")
+    assert planner.index("release_guard.py preflight") < planner.index("release-please-action@")

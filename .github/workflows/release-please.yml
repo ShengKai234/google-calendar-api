@@ -31,6 +31,13 @@ jobs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: develop
+          fetch-depth: 0
+      # Before release-please changes anything: it would reuse a tag that is
+      # on the wrong commit.
+      - run: python3 .github/scripts/release_guard.py preflight
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7  # v5.0.0
         id: release
         with:
@@ -39,8 +46,8 @@ jobs:
           manifest-file: .release-please-manifest.json
 
   # release-please can fail after it made the tag and the draft, and then
-  # reports no release_created. This finds the tag it left, in the same run
-  # or a later one.
+  # reports no release_created. This finds an unpublished tag for develop's
+  # version, in the same run or a later one.
   resume:
     needs: release-please
     if: ${{ !cancelled() && needs.release-please.outputs.release_created != 'true' }}

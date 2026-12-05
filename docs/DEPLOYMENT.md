@@ -212,26 +212,30 @@ signed draft.
 
 **If the release-please job fails after it made the tag**, the same run
 finds the unpublished tag and calls `release.yml` for it, and so does any
-later push to `develop`. It looks for a merged release PR not yet marked
-`autorelease: tagged`. The failed job stays red; do not re-run it before the
-release is published (it may make a second draft). release-please marks the
-PR on a later run, which may show as failed once; until then it opens no new
-release PR. If it does not, change the label by hand.
+later push to `develop`, until the current version is published. So a draft
+left by a failed build is tried again on each push. Do not re-run the failed
+release-please job before the release is published (it may make a second
+draft). Until the merged release PR is marked `autorelease: tagged`,
+release-please opens no new release PR, and running the Release workflow by
+hand fails. release-please marks it on a later run, which may show as failed
+once; if it does not, change the label by hand.
 
 **A tag is published only from its release commit**: the commit on
 `develop` that changed `.release-please-manifest.json` to that version
 (merging the release PR does that). `release.yml` fails on a tag anywhere
-else. If release-please made such a tag point at the wrong commit, delete
-that tag and the draft by hand, then run the Release PR workflow's failed
-jobs again.
+else, or on one moved while it builds. The Release PR workflow also stops,
+before release-please changes anything, while the current version's tag is
+on another commit: delete that tag and any draft by hand, then run the
+workflow again. If its release PR is already marked `autorelease: tagged`,
+change the label back to `autorelease: pending` first.
 
 **Once, in the repository settings** (Actions, General): turn on "Allow
 GitHub Actions to create and approve pull requests". No extra secret is
 needed. Pushing a `vX.Y.Z` tag by hand still builds and publishes a
 pre-release, as a fallback: first set the version in both `pyproject.toml`
 and `.release-please-manifest.json` in one commit on `develop`, then tag
-that commit. The push fails while release-please has not finished that
-version; leave it to release-please.
+that commit. A pushed tag, or a run by hand on a tag, fails while
+release-please has not finished that version; leave it to release-please.
 
 ### Signing keys, once
 

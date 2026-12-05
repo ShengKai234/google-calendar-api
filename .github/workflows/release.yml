@@ -51,8 +51,8 @@ jobs:
         if: env.RELEASE_TAG != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          # A push of the tag itself; release-please's call is a push to develop.
-          BY_HAND: ${{ !inputs.tag && github.event_name == 'push' && '--by-hand' || '' }}
+          # No input: a pushed tag or a run by hand, not release-please's call.
+          BY_HAND: ${{ !inputs.tag && '--by-hand' || '' }}
         run: python .github/scripts/release_guard.py check-tag "$RELEASE_TAG" $BY_HAND
       - run: pip install -r requirements.txt pytest pytest-mock
       - run: pytest -q
@@ -90,13 +90,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The tag may have been moved or deleted during the build.
+          python .github/scripts/release_guard.py check-remote-tag "$RELEASE_TAG"
           # The list, not "view by tag": it includes drafts, and a failed
           # request stops here instead of looking like "no release yet".
           found="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
             --jq ".[] | select(.tag_name == env.RELEASE_TAG) | .draft")"
           case "$found" in
             "")  # a tag pushed by hand
-              gh release create "$RELEASE_TAG" dist/release/* \
+              gh release create "$RELEASE_TAG" dist/release/* --verify-tag \
                 --title "$RELEASE_TAG" --prerelease --generate-notes
               ;;
             true)  # release-please's draft, or a run that stopped part way

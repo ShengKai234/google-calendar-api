@@ -2,12 +2,16 @@
 
 check-tag vX.Y.Z [--by-hand]   (release.yml, with the tag checked out)
     HEAD must be the commit on develop that changed the release-please
-    manifest to X.Y.Z. A tag pushed by hand also stops while release-please
-    has not finished that release.
+    manifest to X.Y.Z. A run started by hand also stops while release-please
+    has not finished that release: its merged release PR has no
+    "autorelease: tagged" label.
+check-remote-tag vX.Y.Z        (release.yml, just before publishing)
+    The tag on GitHub must still be HEAD.
+preflight                      (release-please.yml, before release-please)
+    An existing tag for develop's version must be on its release commit.
 resume                         (release-please.yml)
-    Prints "tag=vX.Y.Z" when release-please left a tag unpublished.
-
-"Not finished": the merged release PR has no "autorelease: tagged" label.
+    Prints "tag=vX.Y.Z" when that tag exists and is not published. It goes by
+    the releases, not by labels: a label can be set before anything is.
 """
 
 import json
@@ -70,13 +74,37 @@ def check_tag(tag, by_hand):
                  "See docs/DEPLOYMENT.md if that run failed.")
 
 
-def resume():
+def check_remote_tag(tag):
+    ref = f"refs/tags/{tag}"
+    found = dict(line.split("\t")[::-1] for line in run(
+        "git", "ls-remote", "origin", ref, f"{ref}^{{}}").splitlines())
+    there = found.get(f"{ref}^{{}}", found.get(ref))  # ^{}: an annotated tag's commit
+    head = run("git", "rev-parse", "HEAD").strip()
+    if there != head:
+        sys.exit(f"Tag {tag} on GitHub is {there or 'gone'}, but the files are from {head}.")
+
+
+def current_tag():
+    """(tag, its release commit) for develop's version if the tag exists."""
     version = version_at(DEVELOP)
     wanted = version and release_commit(version)
-    if not wanted or wanted not in unfinished_commits():
-        return
-    tag = f"v{version}"
-    if not run("git", "tag", "--list", tag).strip():
+    if not wanted or not run("git", "tag", "--list", f"v{version}").strip():
+        return None, None
+    return f"v{version}", wanted
+
+
+def preflight():
+    tag, wanted = current_tag()
+    if tag:
+        there = run("git", "rev-parse", f"refs/tags/{tag}^{{commit}}").strip()
+        if there != wanted:
+            sys.exit(f"Tag {tag} is on {there}, but its release commit is {wanted}. "
+                     "Delete the tag (and any draft), then run this again.")
+
+
+def resume():
+    tag, _ = current_tag()
+    if not tag:
         return  # nothing was made: release-please's next run does it all
     drafts = run(
         "gh", "api", "--paginate",
@@ -92,6 +120,10 @@ def resume():
 def main(argv):
     if argv[:1] == ["check-tag"] and len(argv) in (2, 3):
         check_tag(argv[1], argv[2:] == ["--by-hand"])
+    elif argv[:1] == ["check-remote-tag"] and len(argv) == 2:
+        check_remote_tag(argv[1])
+    elif argv == ["preflight"]:
+        preflight()
     elif argv == ["resume"]:
         resume()
     else:
