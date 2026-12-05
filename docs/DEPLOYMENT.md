@@ -219,7 +219,9 @@ could make a second draft), and running the Release workflow by hand fails.
 After the release is published, release-please marks the PR on its next run,
 which may show as failed once. If the build can only be fixed by new code,
 change that label to `autorelease: tagged` by hand so release-please can
-release the fix.
+release the fix. If the release is published but the PR has neither
+`autorelease: pending` nor `autorelease: tagged`, add `autorelease: tagged`
+by hand: release-please no longer finds it.
 
 **A tag is published only from its release commit**: the commit on
 `develop` that changed `.release-please-manifest.json` to that version
@@ -228,7 +230,9 @@ else, or on one moved while it builds. The Release PR workflow also stops,
 before release-please changes anything, while the current version's tag is
 on another commit: delete that tag and any draft by hand, then run the
 workflow again. If its release PR is already marked `autorelease: tagged`,
-change the label back to `autorelease: pending` first.
+change the label back to `autorelease: pending` first. That early check sees `develop` as it was when the run
+started. A tag misplaced just after is refused by `release.yml` instead;
+repair it the same way.
 
 **Once, in the repository settings** (Actions, General): turn on "Allow
 GitHub Actions to create and approve pull requests". No extra secret is

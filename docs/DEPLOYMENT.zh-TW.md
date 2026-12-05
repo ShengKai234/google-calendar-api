@@ -147,9 +147,9 @@ gh workflow run release.yml --ref vX.Y.Z
 
 需要改程式時，不要移動 tag：用 `fix:` commit 合併修正、發布下一個版本，再手動刪掉舊草稿。這個 workflow 絕不會替換已發布的 release 或已簽章草稿裡的檔案。
 
-**如果 release-please job 在建立 tag 之後才失敗**，同一次執行會找到尚未發布的 tag 並呼叫 `release.yml`，之後任何一次 push 到 `develop` 也會，直到目前版本發布為止。所以建置失敗留下的草稿，每次 push 都會再試一次。合併過的 release PR 還沒標上 `autorelease: tagged` 時，這些執行會跳過 release-please（否則可能多出第二個草稿），手動執行 Release workflow 也會失敗。release 發布後，release-please 會在下一次執行標上 label，那次可能顯示一次失敗。如果只有改程式才能修好建置，手動把 label 改成 `autorelease: tagged`，讓 release-please 能發布修正版。
+**如果 release-please job 在建立 tag 之後才失敗**，同一次執行會找到尚未發布的 tag 並呼叫 `release.yml`，之後任何一次 push 到 `develop` 也會，直到目前版本發布為止。所以建置失敗留下的草稿，每次 push 都會再試一次。合併過的 release PR 還沒標上 `autorelease: tagged` 時，這些執行會跳過 release-please（否則可能多出第二個草稿），手動執行 Release workflow 也會失敗。release 發布後，release-please 會在下一次執行標上 label，那次可能顯示一次失敗。如果只有改程式才能修好建置，手動把 label 改成 `autorelease: tagged`，讓 release-please 能發布修正版。如果 release 已經發布，但 PR 上既沒有 `autorelease: pending` 也沒有 `autorelease: tagged`，手動加上 `autorelease: tagged`：release-please 已經找不到它了。
 
-**tag 只會從它的 release commit 發布**：也就是 `develop` 上把 `.release-please-manifest.json` 改成該版本的那個 commit（合併 release PR 就是）。tag 指在別處，或建置途中被移動，`release.yml` 都會失敗。目前版本的 tag 指在別的 commit 時，release-please workflow 也會在 release-please 做任何事之前停下：手動刪掉該 tag 和草稿，再重新執行 workflow。如果它的 release PR 已經標上 `autorelease: tagged`，先把 label 改回 `autorelease: pending`。
+**tag 只會從它的 release commit 發布**：也就是 `develop` 上把 `.release-please-manifest.json` 改成該版本的那個 commit（合併 release PR 就是）。tag 指在別處，或建置途中被移動，`release.yml` 都會失敗。目前版本的 tag 指在別的 commit 時，release-please workflow 也會在 release-please 做任何事之前停下：手動刪掉該 tag 和草稿，再重新執行 workflow。如果它的 release PR 已經標上 `autorelease: tagged`，先把 label 改回 `autorelease: pending`。這個提前檢查看的是執行開始時的 `develop`。之後才指錯的 tag 會改由 `release.yml` 擋下；修復方式相同。
 
 **只需在 repo 設定做一次**（Actions → General）：開啟「Allow GitHub Actions to create and approve pull requests」。不需要額外的 secret。手動推 `vX.Y.Z` tag 仍然會建置並發布 pre-release，作為備用方式：先在 `develop` 上用一個 commit 同時把版本寫進 `pyproject.toml` 和 `.release-please-manifest.json`，再對那個 commit 打 tag。release-please 還沒處理完該版本時，推 tag 或手動對 tag 執行都會失敗；交給 release-please 就好。
 
