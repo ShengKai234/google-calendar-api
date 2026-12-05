@@ -210,21 +210,28 @@ When the code has to change, do not move the tag: merge the fix with a
 The workflow never replaces the files of a published release or of a
 signed draft.
 
-**If the release-please job itself fails after it made the tag and the
-draft**, `release.yml` is not called. Do not re-run that job first (it may
-make a second draft): run the Release workflow on the tag, as above. Until
-the merged release PR is marked `autorelease: tagged`, release-please opens
-no new release PR; its next run marks it, and may show as failed once. If
-it does not, change the label by hand.
+**If the release-please job fails after it made the tag**, the same run
+finds the unpublished tag and calls `release.yml` for it, and so does any
+later push to `develop`. It looks for a merged release PR not yet marked
+`autorelease: tagged`. The failed job stays red; do not re-run it before the
+release is published (it may make a second draft). release-please marks the
+PR on a later run, which may show as failed once; until then it opens no new
+release PR. If it does not, change the label by hand.
+
+**A tag is published only from its release commit**: the commit on
+`develop` that changed `.release-please-manifest.json` to that version
+(merging the release PR does that). `release.yml` fails on a tag anywhere
+else. If release-please made such a tag point at the wrong commit, delete
+that tag and the draft by hand, then run the Release PR workflow's failed
+jobs again.
 
 **Once, in the repository settings** (Actions, General): turn on "Allow
 GitHub Actions to create and approve pull requests". No extra secret is
 needed. Pushing a `vX.Y.Z` tag by hand still builds and publishes a
-pre-release, as a fallback; then set the same version in
-`pyproject.toml` before tagging, and in `.release-please-manifest.json`.
-Never push a tag by hand for a version that a release PR is about to
-release: the two can collide, and release-please keeps an existing tag even
-when it points at another commit.
+pre-release, as a fallback: first set the version in both `pyproject.toml`
+and `.release-please-manifest.json` in one commit on `develop`, then tag
+that commit. The push fails while release-please has not finished that
+version; leave it to release-please.
 
 ### Signing keys, once
 

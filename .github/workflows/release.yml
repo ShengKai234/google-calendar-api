@@ -25,6 +25,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: read   # has release-please finished this release?
 
 concurrency:
   group: release-${{ inputs.tag || github.ref_name }}
@@ -45,6 +46,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      # Before the build, so a wrong or early tag stops here.
+      - name: The tag is develop's release commit
+        if: env.RELEASE_TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # A push of the tag itself; release-please's call is a push to develop.
+          BY_HAND: ${{ !inputs.tag && github.event_name == 'push' && '--by-hand' || '' }}
+        run: python .github/scripts/release_guard.py check-tag "$RELEASE_TAG" $BY_HAND
       - run: pip install -r requirements.txt pytest pytest-mock
       - run: pytest -q
       - name: The tag matches pyproject.toml

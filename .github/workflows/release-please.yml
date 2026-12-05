@@ -38,13 +38,37 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  release:
+  # release-please can fail after it made the tag and the draft, and then
+  # reports no release_created. This finds the tag it left, in the same run
+  # or a later one.
+  resume:
     needs: release-please
-    # Also when a later part of the job above failed: once the tag and the
-    # draft exist, a further run will not report them again.
-    if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' }}
+    if: ${{ !cancelled() && needs.release-please.outputs.release_created != 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write       # drafts are listed only to writers
+      pull-requests: read
+    outputs:
+      tag: ${{ steps.find.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: develop
+          fetch-depth: 0
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          found="$(python3 .github/scripts/release_guard.py resume)"
+          echo "$found" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: [release-please, resume]
+    # Also when a later part of the first job failed after setting its outputs.
+    if: ${{ !cancelled() && (needs.release-please.outputs.release_created == 'true' || needs.resume.outputs.tag) }}
     permissions:
       contents: write
+      pull-requests: read
     uses: ./.github/workflows/release.yml
     with:
-      tag: ${{ needs.release-please.outputs.tag_name }}
+      tag: ${{ needs.resume.outputs.tag || needs.release-please.outputs.tag_name }}
