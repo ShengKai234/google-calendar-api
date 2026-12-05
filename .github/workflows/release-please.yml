@@ -6,8 +6,8 @@
 #
 # Uses only GITHUB_TOKEN. Needs the repository setting "Allow GitHub Actions
 # to create and approve pull requests". A tag made with GITHUB_TOKEN starts
-# no workflow, so release.yml is called from here. For the same reason CI
-# does not start by itself on the release PR.
+# no workflow, so release.yml is called from here. CI runs on the release PR
+# wait for approval ("Approve workflows to run").
 name: release-please
 
 on:

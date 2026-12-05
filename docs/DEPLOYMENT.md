@@ -152,23 +152,26 @@ yourself.
 
 1. Merge pull requests into `develop` with
    [Conventional Commits](https://www.conventionalcommits.org/) messages.
-   `feat:` gives a minor release; `fix:` a patch one, and so do `perf:`,
-   `revert:`, `deps:` and **`docs:`**, even alone. Before 1.0 a breaking
-   change (`feat!:`) gives a minor one. `chore:`, `ci:`, `build:`,
-   `style:`, `test:` or `refactor:` alone start no release, so a change
-   that displays must get needs a `fix:` or `feat:` commit. The commits
-   that start a release are changelog lines, those inside a merged branch
-   too. A merge commit whose message repeats the PR title is listed a
-   second time: leave the body empty when merging
+   Only `feat:`, `fix:` and breaking changes start a release. `feat:` gives
+   a minor release and `fix:` a patch one. Before 1.0 a breaking change
+   (a `!` after any type, or a `BREAKING CHANGE:` footer) gives a minor
+   one. `docs:`, `perf:`, `revert:`, `deps:`, `build:`, `chore:`, `ci:`,
+   `refactor:`, `style:` and `test:` start no release and are left out of
+   the changelog, unless breaking. So a change that displays must get needs
+   a `fix:` or `feat:` commit, a revert or a dependency update too. Git's
+   own `Revert "..."` subject starts nothing. A `Release-As: X.Y.Z` footer
+   still forces a release. Changelog lines come from commits, those inside
+   a merged branch too. A merge commit whose message repeats the PR title
+   is listed a second time: leave the body empty when merging
    (`gh pr merge N --merge --body ""`).
 
 2. [release-please](https://github.com/googleapis/release-please-action)
    (`release-please.yml`) keeps one release PR open,
    `chore(develop): release X.Y.Z`. It changes `version` in
    `pyproject.toml`, `CHANGELOG.md` and `.release-please-manifest.json`;
-   do not edit those by hand. GitHub does not start CI on this PR by
-   itself, because the workflow's own token opened it. Closing and
-   reopening it by hand starts CI.
+   do not edit those by hand. Because the workflow's own token opened it,
+   its CI runs wait for approval: choose **Approve workflows to run** on
+   the PR.
 
 3. Merge the release PR when you want to release. release-please tags the
    merge commit `vX.Y.Z`, makes a **draft** GitHub Release and calls
@@ -207,11 +210,21 @@ When the code has to change, do not move the tag: merge the fix with a
 The workflow never replaces the files of a published release or of a
 signed draft.
 
+**If the release-please job itself fails after it made the tag and the
+draft**, `release.yml` is not called. Do not re-run that job first (it may
+make a second draft): run the Release workflow on the tag, as above. Until
+the merged release PR is marked `autorelease: tagged`, release-please opens
+no new release PR; its next run marks it, and may show as failed once. If
+it does not, change the label by hand.
+
 **Once, in the repository settings** (Actions, General): turn on "Allow
 GitHub Actions to create and approve pull requests". No extra secret is
 needed. Pushing a `vX.Y.Z` tag by hand still builds and publishes a
 pre-release, as a fallback; then set the same version in
 `pyproject.toml` before tagging, and in `.release-please-manifest.json`.
+Never push a tag by hand for a version that a release PR is about to
+release: the two can collide, and release-please keeps an existing tag even
+when it points at another commit.
 
 ### Signing keys, once
 

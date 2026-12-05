@@ -119,9 +119,9 @@ journalctl -b -u epd-wifi-setup -u gcal-epd --no-pager | tail -50
 
 Release 從 `develop` 發布。版本號和 tag 都不用自己改、自己打。
 
-1. 用 [Conventional Commits](https://www.conventionalcommits.org/) 格式的訊息把 pull request 合併進 `develop`。`feat:` 產生 minor 版本；`fix:` 產生 patch 版本，`perf:`、`revert:`、`deps:` 和 **`docs:`** 也是，即使只有它們。1.0 之前，破壞性變更（`feat!:`）只升 minor。只有 `chore:`、`ci:`、`build:`、`style:`、`test:`、`refactor:` 這類 commit 不會產生 release，所以裝置需要拿到的改動要有 `fix:` 或 `feat:` commit。會產生 release 的 commit 才是 changelog 的行，合併分支裡的也算。如果 merge commit 的訊息重複了 PR 標題，同一件事會再列一次：合併時把內文留空（`gh pr merge N --merge --body ""`）。
+1. 用 [Conventional Commits](https://www.conventionalcommits.org/) 格式的訊息把 pull request 合併進 `develop`。只有 `feat:`、`fix:` 和破壞性變更會產生 release。`feat:` 產生 minor 版本，`fix:` 產生 patch 版本。1.0 之前，破壞性變更（任何類型後加 `!`，或 `BREAKING CHANGE:` footer）只升 minor。`docs:`、`perf:`、`revert:`、`deps:`、`build:`、`chore:`、`ci:`、`refactor:`、`style:`、`test:` 不會產生 release，也不會列在 changelog（破壞性變更除外）。所以裝置需要拿到的改動要有 `fix:` 或 `feat:` commit，revert 和相依套件更新也一樣。git 預設的 `Revert "..."` 標題不會產生任何 release。`Release-As: X.Y.Z` footer 仍會強制產生 release。changelog 的行來自 commit，合併分支裡的也算。如果 merge commit 的訊息重複了 PR 標題，同一件事會再列一次：合併時把內文留空（`gh pr merge N --merge --body ""`）。
 
-2. [release-please](https://github.com/googleapis/release-please-action)（`release-please.yml`）會維持一個開著的 release PR：`chore(develop): release X.Y.Z`。它修改 `pyproject.toml` 的 `version`、`CHANGELOG.md` 和 `.release-please-manifest.json`；這三處不要手動改。這個 PR 是用 workflow 自己的 token 開的，所以 GitHub 不會自動對它跑 CI；手動關閉再重開就會執行。
+2. [release-please](https://github.com/googleapis/release-please-action)（`release-please.yml`）會維持一個開著的 release PR：`chore(develop): release X.Y.Z`。它修改 `pyproject.toml` 的 `version`、`CHANGELOG.md` 和 `.release-please-manifest.json`；這三處不要手動改。這個 PR 是用 workflow 自己的 token 開的，所以它的 CI 會等待核准：在 PR 上按 **Approve workflows to run**。
 
 3. 想發布時，合併 release PR。release-please 會在 merge commit 打上 `vX.Y.Z` tag、建立**草稿（draft）** GitHub Release，並呼叫 `release.yml`：跑測試、確認 tag 和 `pyproject.toml` 一致、建置四個檔案、上傳，然後發布成 GitHub **pre-release**，也就是 beta 頻道。裝置看不到草稿。
 
@@ -147,7 +147,9 @@ gh workflow run release.yml --ref vX.Y.Z
 
 需要改程式時，不要移動 tag：用 `fix:` commit 合併修正、發布下一個版本，再手動刪掉舊草稿。這個 workflow 絕不會替換已發布的 release 或已簽章草稿裡的檔案。
 
-**只需在 repo 設定做一次**（Actions → General）：開啟「Allow GitHub Actions to create and approve pull requests」。不需要額外的 secret。手動推 `vX.Y.Z` tag 仍然會建置並發布 pre-release，作為備用方式；這時要先把 `pyproject.toml` 設成同一個版本再打 tag，`.release-please-manifest.json` 也要改。
+**如果 release-please job 在建立 tag 和草稿之後才失敗**，`release.yml` 不會被呼叫。不要先重跑那個 job（可能會多出第二個草稿）：照上面的方式對該 tag 執行 Release workflow。在合併過的 release PR 被標上 `autorelease: tagged` 之前，release-please 不會開新的 release PR；它下一次執行會標上，那次可能顯示一次失敗。如果沒有標上，手動改 label。
+
+**只需在 repo 設定做一次**（Actions → General）：開啟「Allow GitHub Actions to create and approve pull requests」。不需要額外的 secret。手動推 `vX.Y.Z` tag 仍然會建置並發布 pre-release，作為備用方式；這時要先把 `pyproject.toml` 設成同一個版本再打 tag，`.release-please-manifest.json` 也要改。release PR 正要發布的版本，絕對不要手動推同一個 tag：兩邊可能衝突，而且就算既有的 tag 指向別的 commit，release-please 也會沿用它。
 
 ### 簽章金鑰（只需做一次）
 
