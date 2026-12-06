@@ -87,7 +87,7 @@ flowchart TB
   OM --> DOM
 ```
 
-- **各個入口互不 import。** 設定都從 `config.py` 讀。有一個測試會跑 Wi‑Fi 面板流程，只要過程中 import 了 `gcal_epd.main` 就會失敗。`buttons.py` 負責長按恢復出廠設定的確認；root 的 `factory_reset.py` 在第二次確認後清除資料與 Wi‑Fi。
+- **`main.py`、`wifi_setup.py` 與 `factory_reset.py` 互不 import。** 設定都從 `config.py` 讀。有一個測試會跑 Wi‑Fi 面板流程，只要過程中 import 了 `gcal_epd.main` 就會失敗。`buttons.py` 負責長按恢復出廠設定的確認，並透過 `main` 做刷新（`_redraw` 裡延遲 import）；root 的 `factory_reset.py` 在第二次確認後清除資料與 Wi‑Fi。
 - **`main.py` 只是組裝中心**：解析參數、建立 repository、決定跑設定還是更新、確認 `--reset`。設定流程在 `setup_service`，更新流程在 `display_service`。
 - **`ics_feeds.toml` 和它的雙胞胎 `ics_feeds.pending.toml` 只歸 `feeds_file.py` 管。** 後者存放熱點表單填的、還沒檢查過的網址。兩個檔案格式的讀、寫、刪除都只在這裡。
 - **只有 `wifi/nmcli.py` 會修改系統網路設定。** 它用參數清單呼叫 `nmcli`，從不經過 shell。
@@ -150,7 +150,7 @@ flowchart TB
 | `gcal-epd.timer` | 啟動 `gcal-epd.service` | — | — | Asia/Taipei 07:00、19:00 |
 | `epd-button@.service` | `buttons.main() <action>` | 程式擁有者 | 3 分鐘 | 按下 PiSugar 的自訂按鈕時由 pisugar-server（root）啟動；條件與刷新相同，不先檢查更新 |
 | `epd-reset-armed.path` | 監看 `factory_reset.armed` | — | — | 已啟用；第一次長按寫入確認檔時啟動過期 oneshot |
-| `epd-reset-expire.service` | `buttons.main() expire` | 程式擁有者 | 4 分鐘 | 確認視窗結束（或確認檔過期／無效）後清除確認檔並重畫 |
+| `epd-reset-expire.service` | `buttons.main() expire` | 程式擁有者 | 4 分鐘 | 過期或無效的確認檔只清除、不重畫；正常確認視窗結束後才清除並重畫 |
 | `epd-factory-reset.path` | 監看 `factory_reset.request` | — | — | 已啟用；確認長按寫入請求檔時啟動 root 重置 |
 | `epd-factory-reset.service` | `factory_reset.main()` | root | 3 分鐘 | 清除資料檔與已存 Wi‑Fi，再重新開機進入首次設定 |
 

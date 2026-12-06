@@ -91,10 +91,12 @@ flowchart TB
   OM --> DOM
 ```
 
-- **The entry points never import each other.** They read settings from
-  `config.py`. A test runs the Wi-Fi panel path and fails if `gcal_epd.main`
-  was imported. `buttons.py` arms a long-press factory reset; root
-  `factory_reset.py` clears data and Wi-Fi after the confirming press.
+- **`main.py`, `wifi_setup.py` and `factory_reset.py` never import each
+  other.** They read settings from `config.py`. A test runs the Wi-Fi panel
+  path and fails if `gcal_epd.main` was imported. `buttons.py` arms a
+  long-press factory reset and runs a refresh through `main` (a lazy import
+  in `_redraw`); root `factory_reset.py` clears data and Wi-Fi after the
+  confirming press.
 - **`main.py` is only the composition root**: parse arguments, build the
   repositories, choose setup or refresh, confirm `--reset`. Setup lives in
   `setup_service`, the refresh in `display_service`.
@@ -179,7 +181,7 @@ flowchart TB
 | `gcal-epd.timer` | starts `gcal-epd.service` | — | — | 07:00 and 19:00 Asia/Taipei |
 | `epd-button@.service` | `buttons.main() <action>` | checkout owner | 3 min | started by pisugar-server (root) when the PiSugar's custom button is pressed; same conditions as the refresh, no update check |
 | `epd-reset-armed.path` | watches `factory_reset.armed` | — | — | enabled; starts the expire oneshot when the first long press arms a confirm |
-| `epd-reset-expire.service` | `buttons.main() expire` | checkout owner | 4 min | after the confirm window (or a stale/invalid arm): clear the arm file and redraw |
+| `epd-reset-expire.service` | `buttons.main() expire` | checkout owner | 4 min | clears a stale or invalid arm without redrawing; after a normal confirm-window expiry, clears the arm and redraws |
 | `epd-factory-reset.path` | watches `factory_reset.request` | — | — | enabled; starts the root reset when the confirming long press writes the request |
 | `epd-factory-reset.service` | `factory_reset.main()` | root | 3 min | clears data files and saved Wi-Fi, then reboots into first-run setup |
 
