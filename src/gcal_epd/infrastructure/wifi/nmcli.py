@@ -219,6 +219,32 @@ class NetworkManager:
                 names.append(fields[0])
         return names
 
+    def delete_wifi_connections(self) -> tuple[int, int]:
+        """Delete every saved Wi-Fi profile (including the hotspot), returning (deleted, failed).
+
+        Deletes by UUID so profiles with duplicate or unusual names are all
+        removed. One failure does not stop the rest; a listing failure returns (0, 1).
+        """
+        try:
+            out = self._nmcli("-t", "-f", "UUID,TYPE", "connection", "show")
+        except NmcliError as e:
+            log.warning("Could not list Wi-Fi connections: %s", e)
+            return (0, 1)
+        deleted = failed = 0
+        for line in out.splitlines():
+            fields = split_terse(line)
+            if len(fields) < 2 or not fields[0] or fields[1] != _WIFI_TYPE:
+                continue
+            uuid = fields[0]
+            try:
+                self._nmcli("connection", "delete", "uuid", uuid)
+            except NmcliError as e:
+                log.warning("Could not delete Wi-Fi connection %s: %s", uuid, e)
+                failed += 1
+            else:
+                deleted += 1
+        return (deleted, failed)
+
     # --- hotspot ----------------------------------------------------
     def start_hotspot(self, ssid: str, password: str) -> None:
         """Bring up a WPA2 hotspot on AP_ADDRESS, serving DHCP to phones.
