@@ -68,7 +68,10 @@ def main(
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Log what would be removed without changing anything or rebooting",
+        help=(
+            "Log what would be removed without changing anything, consuming "
+            "the request, or rebooting"
+        ),
     )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")  # not at import

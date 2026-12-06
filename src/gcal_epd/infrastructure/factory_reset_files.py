@@ -17,6 +17,8 @@ import json
 import logging
 import math
 import os
+import shutil
+import stat
 import tempfile
 import tomllib
 from collections.abc import Iterable
@@ -26,12 +28,16 @@ from gcal_epd.config import LOCAL_CONFIG, feeds_file, output_path, schedule_file
 from gcal_epd.domain.factory_reset import Arm, Request
 from gcal_epd.infrastructure.display_mode_file import MODE_FILE
 from gcal_epd.infrastructure.feeds_file import pending_feeds_path
+from gcal_epd.infrastructure.panel_lock import PANEL_LOCK
 
 log = logging.getLogger(__name__)
 
 ARM_FILE = "factory_reset.armed"
 REQUEST_FILE = "factory_reset.request"
 BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
+MAX_STATE_BYTES = 4096
+# Never deleted by reset_targets even if config.local.toml points at them.
+RESERVED_NAMES = frozenset({"update-state.json", PANEL_LOCK, REQUEST_FILE})
 
 
 def current_boot_id(path: Path = BOOT_ID_PATH) -> str:
@@ -44,16 +50,41 @@ def current_boot_id(path: Path = BOOT_ID_PATH) -> str:
 
 
 def _read_toml(path: Path) -> dict | None:
+    """Read a small regular TOML file without following symlinks or blocking."""
     path = Path(path)
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
     try:
-        raw = path.read_bytes()
+        fd = os.open(path, flags)
     except FileNotFoundError:
-        if path.is_symlink():
-            log.warning("%s is a broken symlink; ignoring.", path.name)
         return None
+    except OSError as e:
+        log.warning("Cannot open %s (%s); ignoring.", path.name, type(e).__name__)
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            log.warning("%s is not a regular file; ignoring.", path.name)
+            return None
+        if st.st_size > MAX_STATE_BYTES:
+            log.warning("%s exceeds %d bytes; ignoring.", path.name, MAX_STATE_BYTES)
+            return None
+        chunks: list[bytes] = []
+        total = 0
+        while total <= MAX_STATE_BYTES:
+            chunk = os.read(fd, MAX_STATE_BYTES + 1 - total)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+        if total > MAX_STATE_BYTES:
+            log.warning("%s exceeds %d bytes; ignoring.", path.name, MAX_STATE_BYTES)
+            return None
+        raw = b"".join(chunks)
     except OSError as e:
         log.warning("Cannot read %s (%s); ignoring.", path.name, type(e).__name__)
         return None
+    finally:
+        os.close(fd)
     try:
         return tomllib.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError):
@@ -89,10 +120,29 @@ def _atomic_write(path: Path, text: str) -> None:
 
 
 def _unlink(path: Path) -> bool:
+    """Remove a state file, symlink, FIFO, or stray directory; never raises."""
+    p = Path(path)
     try:
-        Path(path).unlink()
+        p.unlink()
         return True
     except FileNotFoundError:
+        return False
+    except IsADirectoryError:
+        pass
+    except OSError as e:
+        if p.is_symlink() or not p.is_dir():
+            log.warning("Could not remove %s (%s).", p.name, type(e).__name__)
+            return False
+    if p.is_symlink():
+        log.warning("Refusing to remove symlink %s as a directory.", p.name)
+        return False
+    try:
+        shutil.rmtree(p)
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError as e:
+        log.warning("Could not remove directory %s (%s).", p.name, type(e).__name__)
         return False
 
 
@@ -177,6 +227,9 @@ def reset_targets(config: dict, data: Path) -> list[Path]:
     seen: set[Path] = set()
     unique: list[Path] = []
     for p in candidates:
+        if p.name in RESERVED_NAMES or p.name.startswith("."):
+            log.warning("Skipping reserved reset target %s.", p.name)
+            continue
         if p not in seen:
             seen.add(p)
             unique.append(p)

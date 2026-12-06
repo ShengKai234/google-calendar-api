@@ -1,5 +1,8 @@
 """Tests for factory reset arm/request files and contained target deletion."""
+import os
+import signal
 import stat
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -245,3 +248,114 @@ def test_delete_targets_unlinks_symlink_without_following(tmp_path):
     assert not link.is_symlink()
     assert not link.exists()
     assert outside.read_text() == "do-not-delete"
+
+
+# --- hardened reads & clears (review round 1) ---
+
+def test_read_does_not_follow_symlink_to_regular_file(tmp_path):
+    """A symlink to a valid TOML file outside DATA_DIR must be rejected."""
+    outside = tmp_path / "outside.toml"
+    write_request(outside, Request(boot_id=BOOT, at=10.0))
+    link = tmp_path / REQUEST_FILE
+    link.symlink_to(outside)
+    assert read_request(link) is None
+
+    outside_arm = tmp_path / "outside_arm.toml"
+    write_arm(outside_arm, Arm(boot_id=BOOT, expires=25.0, token="tok"))
+    arm_link = tmp_path / ARM_FILE
+    arm_link.symlink_to(outside_arm)
+    assert read_arm(arm_link) is None
+
+
+@contextmanager
+def _no_hang(seconds: int = 1):
+    def _alarm(signum, frame):
+        raise AssertionError(f"blocked for > {seconds}s")
+
+    prev = signal.signal(signal.SIGALRM, _alarm)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, prev)
+
+
+def test_read_fifo_directory_and_oversized_return_none_without_hanging(tmp_path):
+    fifo = tmp_path / "req.fifo"
+    os.mkfifo(fifo)
+    with _no_hang():
+        assert read_request(fifo) is None
+        assert read_arm(fifo) is None
+
+    d = tmp_path / "req.dir"
+    d.mkdir()
+    assert read_request(d) is None
+    assert read_arm(d) is None
+
+    big = tmp_path / "big.toml"
+    big.write_text(f'boot_id = "{BOOT}"\nat = 10.0\n# ' + "x" * 5000 + "\n", encoding="utf-8")
+    assert read_request(big) is None
+
+
+def test_clear_removes_empty_and_non_empty_directory_without_following_symlinks(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    victim = outside / "keep.txt"
+    victim.write_text("safe")
+
+    empty_dir = tmp_path / "empty_req"
+    empty_dir.mkdir()
+    assert clear_request(empty_dir) is True
+    assert not empty_dir.exists()
+
+    non_empty = tmp_path / REQUEST_FILE
+    non_empty.mkdir()
+    (non_empty / "child.txt").write_text("x")
+    (non_empty / "link_out").symlink_to(outside)
+    assert clear_request(non_empty) is True
+    assert not non_empty.exists()
+    assert victim.read_text() == "safe"
+
+
+def test_clear_removes_fifo_and_never_raises_on_oserror(tmp_path, monkeypatch):
+    fifo = tmp_path / REQUEST_FILE
+    os.mkfifo(fifo)
+    assert clear_request(fifo) is True
+    assert not fifo.exists()
+
+    target = tmp_path / ARM_FILE
+    target.write_text("x")
+
+    def boom(self, *args, **kwargs):
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(Path, "unlink", boom)
+    assert clear_arm(target) is False
+
+
+def test_reset_targets_skips_reserved_and_hidden_names(tmp_path):
+    (tmp_path / "config.local.toml").write_text(
+        '[[sources]]\n'
+        'type = "ics"\n'
+        'feeds_file = "panel.lock"\n'
+        '\n'
+        '[power]\n'
+        'schedule_file = "update-state.json"\n'
+        '\n'
+        '[display]\n'
+        'output_path = ".secret"\n',
+        encoding="utf-8",
+    )
+    cfg = load_config(data=tmp_path)
+    targets = reset_targets(cfg, tmp_path)
+    names = {p.name for p in targets}
+    assert "panel.lock" not in names
+    assert "update-state.json" not in names
+    assert REQUEST_FILE not in names
+    assert ".secret" not in names
+    assert not any(n.startswith(".") for n in names)
+
+    cfg_req = {"power": {"schedule_file": REQUEST_FILE}}
+    assert REQUEST_FILE not in {p.name for p in reset_targets(cfg_req, tmp_path)}
+

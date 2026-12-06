@@ -1,5 +1,8 @@
 """Tests for the root factory-reset entry point — all side effects are faked."""
+import os
+import signal
 import subprocess
+from contextlib import contextmanager
 
 import pytest
 
@@ -268,3 +271,72 @@ def test_dry_run_touches_nothing_and_does_not_reboot(tmp_path, caplog):
     assert (tmp_path / "ics_feeds.toml").exists()
     assert (tmp_path / "display_mode.toml").exists()
     assert "dry-run" in caplog.text.lower()
+
+
+@pytest.mark.parametrize("non_empty", [False, True], ids=["empty_dir", "non_empty_dir"])
+def test_directory_at_request_path_is_removed_and_returns_zero(tmp_path, non_empty):
+    _seed_data(tmp_path)
+    req_dir = tmp_path / REQUEST_FILE
+    req_dir.mkdir()
+    if non_empty:
+        (req_dir / "nested.txt").write_text("junk")
+
+    events = []
+    rc = factory_reset.main(
+        [],
+        nm=FakeNM(events),
+        run=FakeRun(events),
+        draw=lambda: events.append("draw"),
+        clock=lambda: 100.0,
+        boot_id=BOOT,
+        data=tmp_path,
+    )
+    assert rc == 0
+    assert not req_dir.exists()
+    assert events == []
+    assert (tmp_path / "ics_feeds.toml").exists()
+
+
+@contextmanager
+def _no_hang(seconds: int = 1):
+    def _alarm(signum, frame):
+        raise AssertionError(f"blocked for > {seconds}s")
+
+    prev = signal.signal(signal.SIGALRM, _alarm)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, prev)
+
+
+def test_fifo_at_request_path_is_removed_and_returns_zero(tmp_path):
+    _seed_data(tmp_path)
+    req_fifo = tmp_path / REQUEST_FILE
+    os.mkfifo(req_fifo)
+
+    events = []
+    with _no_hang():
+        rc = factory_reset.main(
+            [],
+            nm=FakeNM(events),
+            run=FakeRun(events),
+            draw=lambda: events.append("draw"),
+            clock=lambda: 100.0,
+            boot_id=BOOT,
+            data=tmp_path,
+        )
+    assert rc == 0
+    assert not req_fifo.exists()
+    assert events == []
+    assert (tmp_path / "ics_feeds.toml").exists()
+
+
+def test_dry_run_help_mentions_request_not_consumed(capsys):
+    with pytest.raises(SystemExit) as exc:
+        factory_reset.main(["--help"])
+    assert exc.value.code == 0
+    out = capsys.readouterr().out.lower()
+    assert "request" in out and "consum" in out
+
