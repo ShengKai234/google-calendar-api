@@ -10,7 +10,7 @@ display, see the [README](../README.md).
 
 ## Code layers
 
-`src/gcal_epd` follows a DDD layout. Two entry points do the wiring; the work
+`src/gcal_epd` follows a DDD layout. Entry points do the wiring; the work
 happens in the application and infrastructure layers; `render` draws; `epd.py`
 pushes to the panel. Arrows mean "calls / depends on".
 
@@ -19,6 +19,8 @@ flowchart TB
   subgraph ENTRY["Entry points (python -m)"]
     MAIN["main.py<br/>calendar: setup or refresh"]
     WIFI["wifi_setup.py<br/>Wi-Fi hotspot setup"]
+    BTN["buttons.py<br/>PiSugar button actions"]
+    FR["factory_reset.py<br/>confirmed factory reset"]
   end
   CFG["config.py<br/>PROJECT_ROOT · load_config<br/>font_path · feeds_file"]
   subgraph APP["application"]
@@ -37,6 +39,7 @@ flowchart TB
     DRAW["draw.py<br/>render() · render_setup()"]
     LAYOUT["layout.py<br/>build_layout()"]
     WSCR["wifi_screens.py"]
+    RSCR["reset_screens.py"]
     TEXT["text.py<br/>emoji font fallback"]
     FRAME["frame.py<br/>to_panel() · frame_offset()"]
   end
@@ -68,9 +71,17 @@ flowchart TB
   WIFI --> WSCR
   WIFI --> EPD
   WIFI -->|"write_pending_feeds"| FF
+  BTN --> CFG
+  BTN --> RSCR
+  BTN --> EPD
+  FR --> CFG
+  FR --> NM
+  FR --> RSCR
+  FR --> EPD
   WS -->|"AP_ADDRESS"| NM
   WS -->|"validate_feed_url"| ONB
   WSCR -->|"fonts, text helpers"| DRAW
+  RSCR -->|"fonts, text helpers"| DRAW
   DRAW --> LAYOUT
   DRAW -->|"split_runs · draw_runs"| TEXT
   EPD --> FRAME
@@ -80,9 +91,10 @@ flowchart TB
   OM --> DOM
 ```
 
-- **The entry points never import each other.** Both read settings from
+- **The entry points never import each other.** They read settings from
   `config.py`. A test runs the Wi-Fi panel path and fails if `gcal_epd.main`
-  was imported.
+  was imported. `buttons.py` arms a long-press factory reset; root
+  `factory_reset.py` clears data and Wi-Fi after the confirming press.
 - **`main.py` is only the composition root**: parse arguments, build the
   repositories, choose setup or refresh, confirm `--reset`. Setup lives in
   `setup_service`, the refresh in `display_service`.
@@ -166,10 +178,15 @@ flowchart TB
 | `gcal-epd.service` | `main.main() --no-setup` | checkout owner | 120 s | otherwise after Wi-Fi setup; on the timer; a missed run at boot |
 | `gcal-epd.timer` | starts `gcal-epd.service` | — | — | 07:00 and 19:00 Asia/Taipei |
 | `epd-button@.service` | `buttons.main() <action>` | checkout owner | 3 min | started by pisugar-server (root) when the PiSugar's custom button is pressed; same conditions as the refresh, no update check |
+| `epd-reset-armed.path` | watches `factory_reset.armed` | — | — | enabled; starts the expire oneshot when the first long press arms a confirm |
+| `epd-reset-expire.service` | `buttons.main() expire` | checkout owner | 4 min | after the confirm window (or a stale/invalid arm): clear the arm file and redraw |
+| `epd-factory-reset.path` | watches `factory_reset.request` | — | — | enabled; starts the root reset when the confirming long press writes the request |
+| `epd-factory-reset.service` | `factory_reset.main()` | root | 3 min | clears data files and saved Wi-Fi, then reboots into first-run setup |
 
-- **Root is needed for two things only**: `nmcli` changes network settings,
-  and the Wi-Fi form listens on port 80. Everything calendar-related runs as
-  the checkout's owner.
+- **Root is needed for three things only**: `nmcli` changes network settings,
+  the Wi-Fi form listens on port 80, and the confirmed factory reset deletes
+  Wi-Fi profiles then reboots. Everything calendar-related runs as the
+  checkout's owner.
 - **`DefaultDependencies=no`** on Wi-Fi setup: while the hotspot waits for a
   person, the rest of boot (SSH included) carries on.
 - **`--no-setup`** keeps the scheduled refresh from ever waiting on the form,

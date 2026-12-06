@@ -6,8 +6,8 @@ Description=Watch for an e-Paper factory-reset confirm arm
 [Path]
 # The app user writes factory_reset.armed on the first long press; this
 # starts the expire oneshot. PathExists= re-triggers while the file still
-# exists after the service stops, so expire clears expired/stale/invalid
-# arms on every exit path (DESIGN §8).
+# exists after the service stops, so expire clears expired, stale or
+# invalid arms on every exit path.
 PathExists=@DATA_DIR@/factory_reset.armed
 Unit=epd-reset-expire.service
 

@@ -262,9 +262,22 @@ display while the Pi is on:
 |---|---|
 | single | switches between the calendar and the **privacy page**: today's date and weather, with no events, for when guests are over |
 | double | redraws what is showing now: the calendar (fetched again), or the privacy page while that is on |
+| long | **factory reset**: first press shows a confirm screen; press long again within 15 s to erase calendars, settings and saved Wi-Fi and reboot into Wi-Fi setup |
 
 The panel changes about 30 s after the press: a full refresh of the
 7-colour panel takes that long. A press while an action runs is ignored.
+Wait for the confirm screen before the second long press: presses while it
+is still drawing are ignored.
+
+The 15 s confirm window is counted from when the confirm screen appears
+(after the panel finishes refreshing). A single or double press while it
+is armed cancels the reset and redraws the page that was showing; waiting
+out the window does the same. The reset clears the feed links, pending
+feeds, power schedule, display mode, `config.local.toml`, the preview
+image and every saved Wi-Fi profile, then reboots into the hotspot setup.
+It does not touch release bookkeeping (`update-state.json`), the panel
+lock, the installed release, the stay-awake flag, or the PiSugar button
+setup.
 
 The privacy page stays until the next single press: every refresh in
 between, at the scheduled times or at boot, draws the privacy page again,
@@ -401,6 +414,7 @@ google-calendar-api/
 │   ├── main.py              # Entry: calendar refresh and setup (python -m gcal_epd.main)
 │   ├── wifi_setup.py        # Entry: Wi-Fi hotspot setup, runs at boot as root
 │   ├── buttons.py           # Entry: what the PiSugar button does (epd-button@.service)
+│   ├── factory_reset.py     # Entry: root factory reset (epd-factory-reset.service)
 │   ├── releases.py          # Entry: install / switch / roll back releases (root)
 │   ├── build_release.py     # Entry: build a release's published files (Mac / CI)
 │   ├── config.py            # Code and data roots, config.toml (+ local), path helpers
@@ -411,6 +425,7 @@ google-calendar-api/
 │   │   └── setup_service.py    # Calendar setup form → panel
 │   ├── infrastructure/
 │   │   ├── feeds_file.py    # Read / write / reset ics_feeds.toml
+│   │   ├── factory_reset_files.py  # Arm/request files and contained deletion
 │   │   ├── panel_lock.py    # One process draws on the panel at a time
 │   │   ├── display_mode_file.py  # Calendar or privacy page (display_mode.toml)
 │   │   ├── ics/             # iCalendar feed repository
@@ -418,7 +433,7 @@ google-calendar-api/
 │   │   ├── onboarding/      # Calendar setup web form (LAN, PIN)
 │   │   ├── release/         # Release layout, build, migration from a checkout
 │   │   └── wifi/            # NetworkManager wrapper + hotspot web form
-│   ├── render/              # layout.py, draw.py, text.py, wifi_screens.py
+│   ├── render/              # layout.py, draw.py, text.py, wifi_screens.py, reset_screens.py
 │   └── epd.py               # Push an image to the panel
 ├── vendor/waveshare_epd/    # Waveshare driver
 ├── assets/fonts/            # NotoSansCJKtc-Regular.otf, NotoEmoji + licenses (*-OFL.txt)

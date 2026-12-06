@@ -324,6 +324,8 @@ count: the power manager bounds that.
 | `gcal-epd.service`: fetch calendars and weather, draw the panel | 3 min | stopped; the power manager powers off as after any refresh |
 | `epd-power.service` setup: clock from the RTC, schedule | 2 min | stopped; Wi-Fi setup and the refresh go on |
 | `epd-button@.service`: a PiSugar button action (at most one refresh) | 3 min | stopped; the power manager powers off as after any refresh |
+| `epd-factory-reset.service`: clear data, wipe Wi-Fi, reboot | 3 min | stopped; a partial wipe may need another long-press reset |
+| `epd-reset-expire.service`: confirm window, then one redraw | 4 min | stopped; clears an arm file it still owns so the path unit cannot loop |
 | a refresh or update check waiting to start | 5 min after the last unit ended (or boot) | the power manager no longer stays on for it |
 
 ### Channel

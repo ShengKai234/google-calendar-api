@@ -194,8 +194,12 @@ OnCalendar=*-*-* 19:00:00 Asia/Taipei
 |---|---|
 | 按一下 | 在日曆和**隱私頁**之間切換：隱私頁只有今天的日期和天氣，沒有行程，適合有客人來時使用 |
 | 按兩下 | 立刻重畫目前顯示的頁面：日曆（重新抓取），或開著隱私頁時就重畫隱私頁 |
+| 長按 | **恢復出廠設定**：第一次長按顯示確認畫面；15 秒內再長按一次，會清除日曆、設定與已存的 Wi‑Fi，並重新開機進入 Wi‑Fi 設定 |
 
 按下後約 30 秒畫面才會變：7 色面板完整刷新一次就要這麼久。動作進行中再按會被忽略。
+第二次長按前請等確認畫面出現：畫面還在畫的時候再按會被忽略。
+
+確認視窗的 15 秒是從確認畫面出現（面板刷新完成）起算。視窗還在時按一下或按兩下會取消重置並重畫原本的頁面；等到時間結束也一樣。重置會清掉日曆網址、待檢查網址、電源排程、顯示模式、`config.local.toml`、預覽圖，以及所有已存的 Wi‑Fi，然後重新開機進入熱點設定。不會動到版本紀錄（`update-state.json`）、面板鎖、已安裝的版本、保持開機旗標，或 PiSugar 按鈕設定。
 
 隱私頁會一直保留到下一次按一下：期間每次刷新（排程時間或開機）都會再畫隱私頁，按兩下也不會讓行程重新出現。隱私頁開著時完全不會抓日曆。狀態存在資料夾裡的 `display_mode.toml`；從 SSH 刪掉這個檔案就會回到日曆。
 
@@ -311,6 +315,7 @@ google-calendar-api/
 │   ├── main.py              # 入口：日曆更新與設定（python -m gcal_epd.main）
 │   ├── wifi_setup.py        # 入口：Wi-Fi 熱點設定，開機時以 root 執行
 │   ├── buttons.py           # 入口：PiSugar 按鈕的動作（epd-button@.service）
+│   ├── factory_reset.py     # 入口：root 恢復出廠設定（epd-factory-reset.service）
 │   ├── releases.py          # 入口：安裝、切換、回滾 release（root）
 │   ├── build_release.py     # 入口：建置 release 要發布的檔案（Mac／CI）
 │   ├── config.py            # 程式與資料根目錄、config.toml（加上本機設定）、路徑工具
@@ -321,6 +326,7 @@ google-calendar-api/
 │   │   └── setup_service.py    # 日曆設定表單 → 面板
 │   ├── infrastructure/
 │   │   ├── feeds_file.py    # 讀／寫／重置 ics_feeds.toml
+│   │   ├── factory_reset_files.py  # 確認／請求檔與受限刪除
 │   │   ├── panel_lock.py    # 一次只讓一個程序畫面板
 │   │   ├── display_mode_file.py  # 日曆或隱私頁（display_mode.toml）
 │   │   ├── ics/             # iCalendar 日曆來源
@@ -328,7 +334,7 @@ google-calendar-api/
 │   │   ├── onboarding/      # 日曆設定網頁表單（家裡網路，需 PIN）
 │   │   ├── release/         # release 配置、建置、從 checkout 遷移
 │   │   └── wifi/            # NetworkManager 包裝 + 熱點網頁表單
-│   ├── render/              # layout.py、draw.py、text.py、wifi_screens.py
+│   ├── render/              # layout.py、draw.py、text.py、wifi_screens.py、reset_screens.py
 │   └── epd.py               # 把圖推到面板
 ├── vendor/waveshare_epd/    # Waveshare 驅動
 ├── assets/fonts/            # NotoSansCJKtc-Regular.otf、NotoEmoji 與授權（*-OFL.txt）

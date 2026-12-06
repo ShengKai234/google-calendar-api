@@ -7,7 +7,7 @@ Description=Watch for an e-Paper factory-reset request
 # The app user writes factory_reset.request on the confirming long press;
 # this starts the root oneshot. PathExists= re-triggers while the file
 # still exists after the service stops, so factory_reset clears the
-# request first (DESIGN §8).
+# request first.
 PathExists=@DATA_DIR@/factory_reset.request
 Unit=epd-factory-reset.service
 

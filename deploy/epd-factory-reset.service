@@ -6,8 +6,7 @@ Description=e-Paper factory reset (clear data, wipe Wi-Fi, reboot)
 # DATA_DIR/factory_reset.request after two confirming long presses.
 # Root does one fixed job: re-validate the request, delete only direct
 # children of DATA_DIR, delete saved Wi-Fi, reboot into first-run setup.
-# No sudoers or polkit: the trigger is a file the app user already owns
-# (DESIGN §§1, 7).
+# No sudoers or polkit: the trigger is a file the app user already owns.
 
 [Service]
 Type=oneshot
