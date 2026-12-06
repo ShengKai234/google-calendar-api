@@ -11,7 +11,8 @@
 | 元件 | 位置 | 在哪裡執行 |
 |---|---|---|
 | Release 建置 | `python -m gcal_epd.build_release`（`src/gcal_epd/build_release.py`、`infrastructure/release/artifacts.py`） | Mac 或 CI |
-| Release workflow | `.github/workflows/release.yml`，推 `vX.Y.Z` tag 時觸發 | GitHub Actions |
+| Release PR 與 tag | `.github/workflows/release-please.yml`、`release-please-config.json`、`.release-please-manifest.json` | GitHub Actions |
+| Release workflow | `.github/workflows/release.yml`，合併 release PR 時被呼叫（或手動推 `vX.Y.Z` tag 時觸發） | GitHub Actions |
 | 簽章 | `deploy/release/sign.sh`，金鑰 `~/.ssh/e-pages-release`，公鑰列在 `deploy/release/allowed_signers` | 只在維護者的 Mac 上 |
 | SD 卡準備 | `deploy/sdcard/prepare.sh` | 插著 SD 卡的 Mac（或 Linux 電腦） |
 | 首次開機 | `deploy/sdcard/firstboot.sh`，由 cloud-init 執行一次 | Pi |
@@ -116,27 +117,41 @@ journalctl -b -u epd-wifi-setup -u gcal-epd --no-pager | tail -50
 
 ## 發布 release
 
-1. 在 `develop` 上更新 `pyproject.toml` 的 `version`，合併到要發布的分支，並在那個 commit 打 tag：
+Release 從 `develop` 發布。版本號和 tag 都不用自己改、自己打。
+
+1. 用 [Conventional Commits](https://www.conventionalcommits.org/) 格式的訊息把 pull request 合併進 `develop`。只有 `feat:`、`fix:` 和破壞性變更會產生 release。`feat:` 產生 minor 版本，`fix:` 產生 patch 版本。1.0 之前，破壞性變更（任何類型後加 `!`，或 `BREAKING CHANGE:` footer）只升 minor。`docs:`、`perf:`、`revert:`、`deps:`、`build:`、`chore:`、`ci:`、`refactor:`、`style:`、`test:` 不會產生 release，也不會列在 changelog（破壞性變更除外）。所以裝置需要拿到的改動要有 `fix:` 或 `feat:` commit，revert 和相依套件更新也一樣。git 預設的 `Revert "..."` 標題不會產生任何 release。`Release-As: X.Y.Z` footer 仍會強制產生 release。changelog 的行來自 commit，合併分支裡的也算。如果 merge commit 的訊息重複了 PR 標題，同一件事會再列一次：合併時把內文留空（`gh pr merge N --merge --body ""`）。
+
+2. [release-please](https://github.com/googleapis/release-please-action)（`release-please.yml`）會維持一個開著的 release PR：`chore(develop): release X.Y.Z`。它修改 `pyproject.toml` 的 `version`、`CHANGELOG.md` 和 `.release-please-manifest.json`；這三處不要手動改。這個 PR 是用 workflow 自己的 token 開的，所以它的 CI 會等待核准：在 PR 上按 **Approve workflows to run**。
+
+3. 想發布時，合併 release PR。release-please 會在 merge commit 打上 `vX.Y.Z` tag、建立**草稿（draft）** GitHub Release，並呼叫 `release.yml`：跑測試、確認 tag 和 `pyproject.toml` 一致、建置四個檔案、上傳，然後發布成 GitHub **pre-release**，也就是 beta 頻道。裝置看不到草稿。
+
+4. 在維護者的 Mac 上簽章：
 
    ```bash
-   git tag v0.2.0 && git push origin v0.2.0
-   ```
-
-2. `release.yml` 會跑測試、確認 tag 和 `pyproject.toml` 一致、建置四個檔案，發布成 GitHub **pre-release**，也就是 beta 頻道。
-
-3. 在維護者的 Mac 上簽章：
-
-   ```bash
-   bash deploy/release/sign.sh v0.2.0
+   bash deploy/release/sign.sh vX.Y.Z
    ```
 
    它會下載所有檔案、逐一對照 `SHA256SUMS`、簽署 `SHA256SUMS`，並上傳 `SHA256SUMS.sig`。簽好之後，beta 頻道的裝置會在下次刷新時安裝它。
 
-4. 在 beta 裝置上運作正常後，升級為 stable；stable 頻道的裝置會在下次檢查時安裝：
+5. 在 beta 裝置上運作正常後，升級為 stable；stable 頻道的裝置會在下次檢查時安裝：
 
    ```bash
-   gh release edit v0.2.0 --prerelease=false --latest
+   gh release edit vX.Y.Z --prerelease=false --latest
    ```
+
+**如果 release 建置失敗**，tag 已經存在，release 會停在草稿。原因在程式之外時（下載失敗、GitHub 問題），在那次執行上按 **Re-run failed jobs**，或對該 tag 執行 Release workflow：
+
+```bash
+gh workflow run release.yml --ref vX.Y.Z
+```
+
+需要改程式時，不要移動 tag：用 `fix:` commit 合併修正、發布下一個版本，再手動刪掉舊草稿。這個 workflow 絕不會替換已發布的 release 或已簽章草稿裡的檔案。
+
+**如果 release-please job 在建立 tag 之後才失敗**，同一次執行會找到尚未發布的 tag 並呼叫 `release.yml`，之後任何一次 push 到 `develop` 也會，直到目前版本發布為止。所以建置失敗留下的草稿，每次 push 都會再試一次。合併過的 release PR 還沒標上 `autorelease: tagged` 時，這些執行會跳過 release-please（否則可能多出第二個草稿），手動執行 Release workflow 也會失敗。release 發布後，release-please 會在下一次執行標上 label，那次可能顯示一次失敗。如果只有改程式才能修好建置，手動把 label 改成 `autorelease: tagged`，讓 release-please 能發布修正版。如果 release 已經發布，但 PR 上既沒有 `autorelease: pending` 也沒有 `autorelease: tagged`，手動加上 `autorelease: tagged`：release-please 已經找不到它了。
+
+**tag 只會從它的 release commit 發布**：也就是 `develop` 上把 `.release-please-manifest.json` 改成該版本的那個 commit（合併 release PR 就是）。tag 指在別處，或建置途中被移動，`release.yml` 都會失敗。目前版本的 tag 指在別的 commit 時，release-please workflow 也會在 release-please 做任何事之前停下：手動刪掉該 tag 和草稿，再重新執行 workflow。如果它的 release PR 已經標上 `autorelease: tagged`，先把 label 改回 `autorelease: pending`。這個提前檢查看的是執行開始時的 `develop`。之後才指錯的 tag 會改由 `release.yml` 擋下；修復方式相同。
+
+**只需在 repo 設定做一次**（Actions → General）：開啟「Allow GitHub Actions to create and approve pull requests」。不需要額外的 secret。手動推 `vX.Y.Z` tag 仍然會建置並發布 pre-release，作為備用方式：先在 `develop` 上用一個 commit 同時把版本寫進 `pyproject.toml` 和 `.release-please-manifest.json`，再對那個 commit 打 tag。release-please 還沒處理完該版本時，推 tag 或手動對 tag 執行都會失敗；交給 release-please 就好。
 
 ### 簽章金鑰（只需做一次）
 
@@ -179,7 +194,7 @@ journalctl -b -u epd-wifi-setup -u gcal-epd --no-pager | tail -50
 用備用金鑰簽一個 release，換掉日常金鑰：
 
 1. 建立新的日常金鑰（上面步驟 1 的第一行）。在 `allowed_signers` 中，把舊的日常金鑰那行換成新的；備用金鑰那行保留。
-2. 更新版本號、合併、打 tag。release 發布後，暫時把備用金鑰放回 Mac，用它簽章：
+2. 用 `fix:` commit 合併這個改動，再合併 release PR（見[發布 release](#發布-release)）。release 發布後，暫時把備用金鑰放回 Mac，用它簽章：
 
    ```bash
    bash deploy/release/sign.sh v0.5.0 --key /path/to/e-pages-release-backup
@@ -198,11 +213,11 @@ venv/bin/python -m gcal_epd.build_release             # dist/<label>/
 venv/bin/python -m gcal_epd.build_release --out DIR
 ```
 
-它建置已 commit 的 `HEAD`（未 commit 的修改不會包含，並會警告），而且需要網路：piwheels、PyPI 和 Raspberry Pi OS 的套件庫。在 Actions 頁面手動執行 Release workflow 也一樣，檔案會保留為 workflow artifact。
+它建置已 commit 的 `HEAD`（未 commit 的修改不會包含，並會警告），而且需要網路：piwheels、PyPI 和 Raspberry Pi OS 的套件庫。在 Actions 頁面對某個分支手動執行 Release workflow 也一樣，檔案會保留為 workflow artifact；對 tag 執行則會發布那個 tag。
 
 ### .deb 下載失敗時
 
-`deploy/sdcard/debs.lock` 釘住新卡需要的每個 `.deb` 和它的 SHA-256。套件庫只保留最新版，所以安全更新後釘住的版本會失效。重新釘選、檢查差異、commit：
+`deploy/sdcard/debs.lock` 釘住新卡需要的每個 `.deb` 和它的 SHA-256。套件庫只保留最新版，所以安全更新後釘住的版本會失效。重新釘選、檢查差異、commit（用 `fix:`，才會被發布）：
 
 ```bash
 venv/bin/python -m gcal_epd.build_release --refresh-debs

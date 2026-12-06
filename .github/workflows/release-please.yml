@@ -1,0 +1,78 @@
+# Keeps one release PR open against develop (pyproject.toml's version,
+# CHANGELOG.md and .release-please-manifest.json), from the conventional
+# commits merged there. Merging that PR tags the merge commit vX.Y.Z and
+# makes a DRAFT GitHub Release; release.yml then builds its files and
+# publishes it as a pre-release. See docs/DEPLOYMENT.md.
+#
+# Uses only GITHUB_TOKEN. Needs the repository setting "Allow GitHub Actions
+# to create and approve pull requests". A tag made with GITHUB_TOKEN starts
+# no workflow, so release.yml is called from here. CI runs on the release PR
+# wait for approval ("Approve workflows to run").
+name: release-please
+
+on:
+  push:
+    branches: [develop]
+
+permissions: {}
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write          # the "autorelease: ..." labels
+      pull-requests: write
+    outputs:
+      # The tag release.yml is to publish, if any.
+      tag: >-
+        ${{ steps.release.outputs.release_created == 'true' && steps.release.outputs.tag_name
+        || steps.after.outputs.tag
+        || steps.release.conclusion == 'skipped' && steps.before.outputs.tag || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: develop
+          fetch-depth: 0
+      # Before release-please changes anything: it would reuse a tag that is
+      # on the wrong commit.
+      - run: python3 .github/scripts/release_guard.py preflight
+      # release-please can fail after it made the tag and the draft, and then
+      # reports no release_created. Look for what it left, before it can make
+      # a second draft, and again after it ran.
+      - id: before
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          found="$(python3 .github/scripts/release_guard.py resume)"
+          echo "$found" >> "$GITHUB_OUTPUT"
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7  # v5.0.0
+        id: release
+        if: ${{ !steps.before.outputs.unfinished }}
+        with:
+          target-branch: develop
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      - id: after
+        if: ${{ !cancelled() && steps.release.conclusion != 'skipped' && steps.release.outputs.release_created != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --force --tags origin develop
+          found="$(python3 .github/scripts/release_guard.py resume)"
+          echo "$found" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: release-please
+    # Also when the job above failed: it may still have a tag to publish.
+    if: ${{ !cancelled() && needs.release-please.outputs.tag }}
+    permissions:
+      contents: write
+      pull-requests: read
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag }}

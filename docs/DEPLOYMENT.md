@@ -14,7 +14,8 @@ by an AI agent working in this repository.
 | Piece | Where | Runs on |
 |---|---|---|
 | Release build | `python -m gcal_epd.build_release` (`src/gcal_epd/build_release.py`, `infrastructure/release/artifacts.py`) | Mac or CI |
-| Release workflow | `.github/workflows/release.yml`, on a `vX.Y.Z` tag | GitHub Actions |
+| Release PR and tag | `.github/workflows/release-please.yml`, `release-please-config.json`, `.release-please-manifest.json` | GitHub Actions |
+| Release workflow | `.github/workflows/release.yml`, called when a release PR is merged (or on a `vX.Y.Z` tag pushed by hand) | GitHub Actions |
 | Signing | `deploy/release/sign.sh`, key `~/.ssh/e-pages-release`, public keys in `deploy/release/allowed_signers` | the maintainer's Mac only |
 | Card preparation | `deploy/sdcard/prepare.sh` | Mac (or Linux PC) with the card plugged in |
 | First boot | `deploy/sdcard/firstboot.sh`, run once by cloud-init | the Pi |
@@ -146,33 +147,100 @@ from step 1 (cloud-init runs `user-data` once per card).
 
 ## Publish a release
 
-1. Bump `version` in `pyproject.toml` on `develop`, merge to the branch you
-   release from, and tag that commit:
+Releases come from `develop`. You do not bump the version or make the tag
+yourself.
+
+1. Merge pull requests into `develop` with
+   [Conventional Commits](https://www.conventionalcommits.org/) messages.
+   Only `feat:`, `fix:` and breaking changes start a release. `feat:` gives
+   a minor release and `fix:` a patch one. Before 1.0 a breaking change
+   (a `!` after any type, or a `BREAKING CHANGE:` footer) gives a minor
+   one. `docs:`, `perf:`, `revert:`, `deps:`, `build:`, `chore:`, `ci:`,
+   `refactor:`, `style:` and `test:` start no release and are left out of
+   the changelog, unless breaking. So a change that displays must get needs
+   a `fix:` or `feat:` commit, a revert or a dependency update too. Git's
+   own `Revert "..."` subject starts nothing. A `Release-As: X.Y.Z` footer
+   still forces a release. Changelog lines come from commits, those inside
+   a merged branch too. A merge commit whose message repeats the PR title
+   is listed a second time: leave the body empty when merging
+   (`gh pr merge N --merge --body ""`).
+
+2. [release-please](https://github.com/googleapis/release-please-action)
+   (`release-please.yml`) keeps one release PR open,
+   `chore(develop): release X.Y.Z`. It changes `version` in
+   `pyproject.toml`, `CHANGELOG.md` and `.release-please-manifest.json`;
+   do not edit those by hand. Because the workflow's own token opened it,
+   its CI runs wait for approval: choose **Approve workflows to run** on
+   the PR.
+
+3. Merge the release PR when you want to release. release-please tags the
+   merge commit `vX.Y.Z`, makes a **draft** GitHub Release and calls
+   `release.yml`, which runs the tests, checks that the tag matches
+   `pyproject.toml`, builds the four files, uploads them and publishes the
+   release as a GitHub **pre-release**: the beta channel. Displays do not
+   see a draft.
+
+4. On the maintainer's Mac, sign it:
 
    ```bash
-   git tag v0.2.0 && git push origin v0.2.0
-   ```
-
-2. `release.yml` runs the tests, checks the tag matches `pyproject.toml`,
-   builds the four files and publishes them as a GitHub **pre-release**:
-   the beta channel.
-
-3. On the maintainer's Mac, sign it:
-
-   ```bash
-   bash deploy/release/sign.sh v0.2.0
+   bash deploy/release/sign.sh vX.Y.Z
    ```
 
    It downloads every file, checks each against `SHA256SUMS`, signs
    `SHA256SUMS` and uploads `SHA256SUMS.sig`. From then on, displays on
    the beta channel install it at their next refresh.
 
-4. Once it has run well on the beta display, promote it to stable; stable
+5. Once it has run well on the beta display, promote it to stable; stable
    displays then install it at their next check:
 
    ```bash
-   gh release edit v0.2.0 --prerelease=false --latest
+   gh release edit vX.Y.Z --prerelease=false --latest
    ```
+
+**If the release build fails**, the tag exists and the release stays a
+draft. When the cause was outside the code (a download, GitHub), use
+**Re-run failed jobs** on that run, or run the Release workflow on the tag:
+
+```bash
+gh workflow run release.yml --ref vX.Y.Z
+```
+
+When the code has to change, do not move the tag: merge the fix with a
+`fix:` commit, release the next version, and delete the old draft by hand.
+The workflow never replaces the files of a published release or of a
+signed draft.
+
+**If the release-please job fails after it made the tag**, the same run
+finds the unpublished tag and calls `release.yml` for it, and so does any
+later push to `develop`, until the current version is published. So a draft
+left by a failed build is tried again on each push. While the merged release
+PR is not marked `autorelease: tagged`, those runs skip release-please (it
+could make a second draft), and running the Release workflow by hand fails.
+After the release is published, release-please marks the PR on its next run,
+which may show as failed once. If the build can only be fixed by new code,
+change that label to `autorelease: tagged` by hand so release-please can
+release the fix. If the release is published but the PR has neither
+`autorelease: pending` nor `autorelease: tagged`, add `autorelease: tagged`
+by hand: release-please no longer finds it.
+
+**A tag is published only from its release commit**: the commit on
+`develop` that changed `.release-please-manifest.json` to that version
+(merging the release PR does that). `release.yml` fails on a tag anywhere
+else, or on one moved while it builds. The Release PR workflow also stops,
+before release-please changes anything, while the current version's tag is
+on another commit: delete that tag and any draft by hand, then run the
+workflow again. If its release PR is already marked `autorelease: tagged`,
+change the label back to `autorelease: pending` first. That early check sees `develop` as it was when the run
+started. A tag misplaced just after is refused by `release.yml` instead;
+repair it the same way.
+
+**Once, in the repository settings** (Actions, General): turn on "Allow
+GitHub Actions to create and approve pull requests". No extra secret is
+needed. Pushing a `vX.Y.Z` tag by hand still builds and publishes a
+pre-release, as a fallback: first set the version in both `pyproject.toml`
+and `.release-please-manifest.json` in one commit on `develop`, then tag
+that commit. A pushed tag, or a run by hand on a tag, fails while
+release-please has not finished that version; leave it to release-please.
 
 ### Signing keys, once
 
@@ -224,8 +292,9 @@ Replace the everyday key with one release signed by the backup:
 1. Make a new everyday key (step 1 above, first line). In
    `allowed_signers`, replace the old everyday line with the new one; keep
    the backup line.
-2. Bump the version, merge, tag. When the release is published, bring the
-   backup key back onto the Mac for a moment and sign with it:
+2. Merge that change with a `fix:` commit, then merge the release PR
+   ([Publish a release](#publish-a-release)). When the release is published,
+   bring the backup key back onto the Mac for a moment and sign with it:
 
    ```bash
    bash deploy/release/sign.sh v0.5.0 --key /path/to/e-pages-release-backup
@@ -252,14 +321,16 @@ venv/bin/python -m gcal_epd.build_release --out DIR
 
 It builds the committed `HEAD` (uncommitted edits are left out, with a
 warning) and needs the network: piwheels, PyPI and the Raspberry Pi OS
-archive. Running the Release workflow by hand on the Actions tab does the
-same and keeps the files as a workflow artifact.
+archive. Running the Release workflow by hand on the Actions tab, on a
+branch, does the same and keeps the files as a workflow artifact. Run on a
+tag, it publishes that tag.
 
 ### When a .deb download fails
 
 `deploy/sdcard/debs.lock` pins each `.deb` a new card needs, with its
 SHA-256. The archive keeps only the newest version, so a pin breaks after a
-security update. Re-pin, review the diff, commit:
+security update. Re-pin, review the diff, commit (as `fix:`, so that it
+gets released):
 
 ```bash
 venv/bin/python -m gcal_epd.build_release --refresh-debs

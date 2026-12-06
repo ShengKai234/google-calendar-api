@@ -452,8 +452,10 @@ diagrams.
 
 CI (`.github/workflows/ci.yml`) runs the same `pytest -q` on Python 3.11
 (dev) and 3.13 (the Pi) for every pull request, and shellchecks
-`deploy/*.sh` and `deploy/*/*.sh`. A `vX.Y.Z` tag runs
-`.github/workflows/release.yml`; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+`deploy/*.sh` and `deploy/*/*.sh`. Releases come from conventional commits
+on `develop`: release-please opens a release PR, and merging it tags
+`vX.Y.Z` and runs `.github/workflows/release.yml`; see
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#publish-a-release).
 
 ---
 
