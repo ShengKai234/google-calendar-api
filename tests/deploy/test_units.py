@@ -7,7 +7,9 @@ import pytest
 DEPLOY = Path(__file__).parent.parent.parent / "deploy"
 UNITS = sorted(DEPLOY.glob("*.service")) + sorted(DEPLOY.glob("*.timer")) \
     + sorted(DEPLOY.glob("*.path"))
-FILLED_BY_INSTALL = {"PROJECT_DIR", "USER", "FEEDS_FILE", "PENDING_FILE", "SCHEDULE_FILE"}
+FILLED_BY_INSTALL = {
+    "PROJECT_DIR", "USER", "FEEDS_FILE", "PENDING_FILE", "SCHEDULE_FILE", "DATA_DIR",
+}
 
 
 @pytest.mark.parametrize("unit", UNITS, ids=lambda p: p.name)
@@ -155,6 +157,9 @@ def _setting(unit, key):
     ("gcal-epd.service", "3min"),     # fetch calendars and weather + draw the panel
     ("epd-power.service", "2min"),    # its setup: clock from the RTC, schedule
     ("epd-button@.service", "3min"),  # a button action: at most one refresh
+    ("epd-factory-reset.service", "3min"),  # clear data, wipe Wi-Fi, reboot
+    # Confirm window (15 s) + slack (5 s) + a redraw as long as gcal-epd (3 min).
+    ("epd-reset-expire.service", "4min"),
 ])
 def test_each_unit_has_its_own_run_time_limit(unit, limit):
     """A unit that hangs while running would keep a battery Pi on until it is
@@ -215,3 +220,42 @@ def test_a_button_refresh_does_not_wait_for_an_update():
 def test_install_sets_up_the_pisugar_buttons():
     script = (DEPLOY / "install.sh").read_text()
     assert "gcal_epd.power_manager buttons" in script
+
+
+# --- factory reset (long press) ----------------------------------------
+def test_factory_reset_units_exist_and_are_wired():
+    from gcal_epd.infrastructure.factory_reset_files import ARM_FILE, REQUEST_FILE
+
+    reset = (DEPLOY / "epd-factory-reset.service").read_text()
+    assert _setting("epd-factory-reset.service", "Type") == "oneshot"
+    assert _setting("epd-factory-reset.service", "User") == "root"
+    assert _setting("epd-factory-reset.service", "ExecStart") == \
+        "@PROJECT_DIR@/.venv/bin/python -m gcal_epd.factory_reset"
+    assert "PYTHONDONTWRITEBYTECODE=1" in reset
+
+    reset_path = (DEPLOY / "epd-factory-reset.path").read_text()
+    assert re.search(
+        rf"^PathExists=@DATA_DIR@/{re.escape(REQUEST_FILE)}$", reset_path, re.M,
+    )
+    assert re.search(r"^Unit=epd-factory-reset\.service$", reset_path, re.M)
+    assert re.search(r"^WantedBy=paths\.target$", reset_path, re.M)
+
+    expire = (DEPLOY / "epd-reset-expire.service").read_text()
+    assert _setting("epd-reset-expire.service", "Type") == "oneshot"
+    assert _setting("epd-reset-expire.service", "User") == "@USER@"
+    assert _setting("epd-reset-expire.service", "ExecStart") == \
+        "@PROJECT_DIR@/.venv/bin/python -m gcal_epd.buttons expire"
+
+    armed_path = (DEPLOY / "epd-reset-armed.path").read_text()
+    assert re.search(
+        rf"^PathExists=@DATA_DIR@/{re.escape(ARM_FILE)}$", armed_path, re.M,
+    )
+    assert re.search(r"^Unit=epd-reset-expire\.service$", armed_path, re.M)
+    assert re.search(r"^WantedBy=paths\.target$", armed_path, re.M)
+
+
+def test_install_enables_factory_reset_path_units():
+    script = (DEPLOY / "install.sh").read_text()
+    assert "systemctl enable --now epd-factory-reset.path" in script
+    assert "systemctl enable --now epd-reset-armed.path" in script \
+        or "epd-factory-reset.path epd-reset-armed.path" in script

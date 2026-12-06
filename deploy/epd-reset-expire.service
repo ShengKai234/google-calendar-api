@@ -1,0 +1,21 @@
+# Template — deploy/install.sh fills in @PROJECT_DIR@, @USER@ and @DATA_DIR@.
+# Install with that script; a copy made by hand will not start.
+[Unit]
+Description=e-Paper factory-reset confirm window expiry
+# Started by epd-reset-armed.path when the first long press writes
+# DATA_DIR/factory_reset.armed. The long-press handler must exit right
+# after arming (a second long press would otherwise be absorbed), so this
+# oneshot waits out the window and restores the normal page (DESIGN §1).
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@PROJECT_DIR@
+ExecStart=@PROJECT_DIR@/.venv/bin/python -m gcal_epd.buttons expire
+# Confirm window (15 s) + startup slack (5 s), then a redraw that may take
+# as long as gcal-epd.service (3 min). SIGTERM from this limit must still
+# clear an arm we own so PathExists= cannot loop (DESIGN §8).
+TimeoutStartSec=4min
+Restart=no
+StandardOutput=journal
+StandardError=journal
