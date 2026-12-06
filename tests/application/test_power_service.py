@@ -44,11 +44,14 @@ class FakeSystem:
     def __init__(self):
         self.units = {
             "epd-wifi-setup.service": UnitState("inactive", 40.0),
+            "epd-factory-reset.service": UnitState("inactive", None),
             "gcal-epd.service": UnitState("inactive", 130.0),
             "epd-feed-setup.service": UnitState("inactive", None),
+            "epd-reset-expire.service": UnitState("inactive", None),
             "epd-update.service": UnitState("inactive", None),
             "epd-button@refresh.service": UnitState("inactive", None),
             "epd-button@privacy.service": UnitState("inactive", None),
+            "epd-button@reset.service": UnitState("inactive", None),
         }
         self.ntp = False
         self.sessions = 0
@@ -448,7 +451,9 @@ def test_a_refresh_stopped_by_its_time_limit_powers_off_normally(tmp_path):
 
 # --- button actions ----------------------------------------------------
 @pytest.mark.parametrize("unit", ["epd-button@refresh.service",
-                                  "epd-button@privacy.service"])
+                                  "epd-button@privacy.service",
+                                  "epd-button@reset.service",
+                                  "epd-reset-expire.service"])
 def test_a_button_action_keeps_it_on_then_grace(tmp_path, unit):
     """A press redraws the panel: the Pi stays on while it runs, and the
     grace period counts from when it ended."""
@@ -520,3 +525,11 @@ def test_after_that_press_it_waits_for_the_redraw_and_the_grace(tmp_path):
     assert rig.manager.run() == "powered-off"
     assert rig.system.poweroffs == 1
     assert rig.mono >= 340.0 + GRACE        # the redraw ended at 340 s
+
+
+def test_factory_reset_unit_keeps_the_pi_on_as_setup(tmp_path):
+    rig = Rig(tmp_path, now=at(7, 0), uptime=300.0)
+    assert decide(rig.manager.snapshot()).power_off
+    rig.system.units["epd-factory-reset.service"] = UnitState("activating", None)
+    d = decide(rig.manager.snapshot())
+    assert not d.power_off and "epd-factory-reset.service" in d.reason
