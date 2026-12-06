@@ -28,8 +28,11 @@ hold to switch the Pi on, long press to switch it off.
 """
 import argparse
 import logging
+import os
 import secrets
+import signal
 import time
+import tomllib
 from pathlib import Path
 
 from gcal_epd.domain.factory_reset import (
@@ -103,9 +106,8 @@ def refresh() -> None:
 
 
 def mode_file() -> Path:
-    from gcal_epd.config import DATA_DIR
     from gcal_epd.infrastructure.display_mode_file import MODE_FILE
-    return DATA_DIR / MODE_FILE
+    return _data_dir() / MODE_FILE
 
 
 def _cancel_armed() -> bool:
@@ -118,6 +120,13 @@ def _cancel_armed() -> bool:
             clear_arm(arm_path)
             return True
     return False
+
+
+def _clear_unreadable_arm(arm_path: Path, data: Path) -> None:
+    """Remove a path that exists but is not a readable Arm (PathExists= loop)."""
+    with panel_lock(data / PANEL_LOCK):
+        if read_arm(arm_path) is None and os.path.lexists(arm_path):
+            clear_arm(arm_path)
 
 
 def privacy() -> None:
@@ -174,7 +183,11 @@ def reset() -> None:
         from gcal_epd.render.frame import frame_offset
         from gcal_epd.render.reset_screens import render_reset_confirm
 
-        cfg = load_config(data=data)
+        try:
+            cfg = load_config(data=data)
+        except (OSError, tomllib.TOMLDecodeError) as e:
+            log.warning("Could not read config (%s); using defaults.", e)
+            cfg = {}
         img = render_reset_confirm(WINDOW, font_path=font_path(cfg))
         _push_confirm(img, frame_offset(cfg), take_lock=False)
         # Count the window from when the panel finished, not from the press.
@@ -186,47 +199,84 @@ def reset() -> None:
 
 
 def expire() -> None:
-    """Clear an expired or stale arm file; redraw only when this boot's window ends.
+    """Clear an expired, stale or invalid arm file; redraw only on a clean expiry.
 
     Started by epd-reset-armed.path. Polls until the advertised expiry plus
     START_SLACK, or until the arm file is gone / replaced (then exit without
-    drawing so a newer confirm keeps its screen). A try/finally clears an
-    expired arm we still own so PathExists= cannot loop.
+    drawing so a newer confirm keeps its screen). SIGTERM (TimeoutStartSec)
+    and a try/finally clear an arm we still own so PathExists= cannot loop.
     """
     data = _data_dir()
     arm_path = data / ARM_FILE
-    arm = read_arm(arm_path)
-    if arm is None:
-        return
+    terminating: list[bool] = []
+    token: str | None = None
+    deadline: float | None = None
 
-    bid = _boot_id()
-    if arm.boot_id != bid:
-        clear_arm(arm_path)
-        log.info("Button: cleared stale factory-reset arm from another boot.")
-        return
+    def _on_sigterm(signum, frame) -> None:
+        terminating.append(True)
+        raise SystemExit(0)
 
-    token = arm.token
-    deadline = arm.expires + START_SLACK
+    previous = signal.signal(signal.SIGTERM, _on_sigterm)
     try:
+        arm = read_arm(arm_path)
+        if arm is None:
+            if os.path.lexists(arm_path):
+                _clear_unreadable_arm(arm_path, data)
+            return
+
+        bid = _boot_id()
+        if arm.boot_id != bid:
+            with panel_lock(data / PANEL_LOCK):
+                current = read_arm(arm_path)
+                if current is not None and current.boot_id == arm.boot_id:
+                    clear_arm(arm_path)
+                    log.info(
+                        "Button: cleared stale factory-reset arm from another boot.",
+                    )
+            return
+
+        token = arm.token
+        now = _clock()
+        if arm.expires - now > WINDOW:
+            with panel_lock(data / PANEL_LOCK):
+                current = read_arm(arm_path)
+                if current is not None and current.token == token:
+                    clear_arm(arm_path)
+                    log.info("Button: cleared invalid factory-reset arm.")
+            return
+
+        deadline = arm.expires + START_SLACK
         while _clock() <= deadline:
             _sleep(0.5)
             current = read_arm(arm_path)
-            if current is None or current.token != token:
+            if current is None:
+                if os.path.lexists(arm_path):
+                    _clear_unreadable_arm(arm_path, data)
+                return
+            if current.token != token:
                 return
 
-        should_refresh = False
+        should_redraw = False
         with panel_lock(data / PANEL_LOCK):
             current = read_arm(arm_path)
             if current is not None and current.token == token:
                 clear_arm(arm_path)
-                should_refresh = True
-        if should_refresh:
+                should_redraw = True
+        if should_redraw:
             log.info("Button: factory reset window expired.")
-            refresh()
+            _redraw()
     finally:
+        signal.signal(signal.SIGTERM, previous)
         current = read_arm(arm_path)
-        if current is not None and current.token == token and _clock() > deadline:
-            clear_arm(arm_path)
+        if current is None:
+            if os.path.lexists(arm_path):
+                _clear_unreadable_arm(arm_path, data)
+        elif token is not None and current.token == token:
+            now = _clock()
+            expired = deadline is not None and now > deadline
+            invalid = current.expires - now > WINDOW
+            if terminating or expired or invalid:
+                clear_arm(arm_path)
 
 
 ACTIONS = {

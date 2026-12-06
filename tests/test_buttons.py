@@ -1,5 +1,7 @@
 """The PiSugar's custom button: what each press does."""
+import os
 import secrets
+import signal
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -13,6 +15,7 @@ from gcal_epd.domain.factory_reset import (
     Request,
     is_armed,
 )
+from gcal_epd.infrastructure.display_mode_file import MODE_FILE
 from gcal_epd.infrastructure.factory_reset_files import (
     ARM_FILE,
     REQUEST_FILE,
@@ -127,8 +130,16 @@ def test_first_long_press_arms_after_push_under_the_lock(monkeypatch, tmp_path):
     order = []
     now = [100.0]
 
-    with _tracking_lock(order, tmp_path) as lock:
-        monkeypatch.setattr(buttons, "panel_lock", lock)
+    @contextmanager
+    def lock(lock_path, **kwargs):
+        assert Path(lock_path) == tmp_path / buttons.PANEL_LOCK
+        order.append("lock")
+        yield
+        # Arm must be written before the lock is released (DESIGN §2).
+        assert (tmp_path / ARM_FILE).exists()
+        order.append("unlock")
+
+    monkeypatch.setattr(buttons, "panel_lock", lock)
 
     def push(img, offset=(0, 0), lock=None, take_lock=True):
         assert take_lock is False
@@ -347,3 +358,131 @@ def test_expire_newer_token_left_in_place(monkeypatch, tmp_path):
     arm = read_arm(tmp_path / ARM_FILE)
     assert arm is not None and arm.token == "new"
     assert redraws == []
+
+
+def test_expire_malformed_and_directory_arm_are_cleared(monkeypatch, tmp_path):
+    monkeypatch.setattr(buttons, "_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(buttons, "_boot_id", lambda: BOOT)
+    monkeypatch.setattr(buttons, "_clock", lambda: 100.0)
+    monkeypatch.setattr(buttons, "_sleep", lambda s: pytest.fail("must not poll"))
+    redraws = []
+    monkeypatch.setattr("gcal_epd.main.main", lambda argv=None: redraws.append(argv))
+
+    bad = tmp_path / ARM_FILE
+    bad.write_text("not valid toml [[[", encoding="utf-8")
+    assert buttons.main(["expire"]) == 0
+    assert not bad.exists()
+    assert redraws == []
+
+    bad.mkdir()
+    (bad / "child.txt").write_text("x")
+    assert buttons.main(["expire"]) == 0
+    assert not bad.exists()
+    assert redraws == []
+
+
+def test_expire_far_future_clears_without_polling(monkeypatch, tmp_path):
+    _arm(tmp_path, expires=100.0 + WINDOW + 1000.0, token="tok-1")
+    redraws = []
+    monkeypatch.setattr(buttons, "_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(buttons, "_boot_id", lambda: BOOT)
+    monkeypatch.setattr(buttons, "_clock", lambda: 100.0)
+    monkeypatch.setattr(buttons, "_sleep", lambda s: pytest.fail("must not poll"))
+    monkeypatch.setattr("gcal_epd.main.main", lambda argv=None: redraws.append(argv))
+
+    assert buttons.main(["expire"]) == 0
+    assert read_arm(tmp_path / ARM_FILE) is None
+    assert redraws == []
+
+
+def test_expire_sigterm_clears_our_token_in_finally(monkeypatch, tmp_path):
+    _arm(tmp_path, expires=100.0 + WINDOW, token="tok-1")
+    now = [100.0]
+    redraws = []
+
+    def sleep(_s):
+        now[0] += 0.5
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    monkeypatch.setattr(buttons, "_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(buttons, "_boot_id", lambda: BOOT)
+    monkeypatch.setattr(buttons, "_clock", lambda: now[0])
+    monkeypatch.setattr(buttons, "_sleep", sleep)
+    monkeypatch.setattr("gcal_epd.main.main", lambda argv=None: redraws.append(argv))
+
+    with pytest.raises(SystemExit):
+        buttons.expire()
+    assert read_arm(tmp_path / ARM_FILE) is None
+    assert redraws == []
+
+
+def test_expire_after_window_uses_redraw_not_refresh(monkeypatch, tmp_path):
+    _arm(tmp_path, expires=100.0 + WINDOW, token="tok-1")
+    now = [100.0]
+    redraws = []
+
+    monkeypatch.setattr(buttons, "_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(buttons, "_boot_id", lambda: BOOT)
+    monkeypatch.setattr(buttons, "_clock", lambda: now[0])
+    monkeypatch.setattr(
+        buttons, "_sleep",
+        lambda s: now.__setitem__(0, now[0] + s),
+    )
+    monkeypatch.setattr(
+        buttons, "refresh",
+        lambda: pytest.fail("expire must call _redraw, not refresh"),
+    )
+    monkeypatch.setattr(buttons, "_redraw", lambda: redraws.append("redraw"))
+
+    assert buttons.main(["expire"]) == 0
+    assert redraws == ["redraw"]
+    assert read_arm(tmp_path / ARM_FILE) is None
+
+
+def test_expire_stale_boot_does_not_clear_replaced_arm(monkeypatch, tmp_path):
+    _arm(tmp_path, expires=100.0 + WINDOW, token="old", boot_id=OTHER_BOOT)
+    redraws = []
+
+    @contextmanager
+    def lock(lock_path, **kwargs):
+        # A long press on this boot replaced the stale file before we clear.
+        write_arm(
+            tmp_path / ARM_FILE,
+            Arm(boot_id=BOOT, expires=200.0 + WINDOW, token="new"),
+        )
+        yield
+
+    monkeypatch.setattr(buttons, "panel_lock", lock)
+    monkeypatch.setattr(buttons, "_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(buttons, "_boot_id", lambda: BOOT)
+    monkeypatch.setattr(buttons, "_clock", lambda: 105.0)
+    monkeypatch.setattr(buttons, "_sleep", lambda s: pytest.fail("must not poll"))
+    monkeypatch.setattr("gcal_epd.main.main", lambda argv=None: redraws.append(argv))
+
+    assert buttons.main(["expire"]) == 0
+    arm = read_arm(tmp_path / ARM_FILE)
+    assert arm is not None and arm.token == "new"
+    assert redraws == []
+
+
+def test_reset_arms_when_config_local_is_corrupt(monkeypatch, tmp_path):
+    (tmp_path / "config.local.toml").write_text("broken toml [[[", encoding="utf-8")
+    now = [100.0]
+    monkeypatch.setattr(buttons, "_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(buttons, "_boot_id", lambda: BOOT)
+    monkeypatch.setattr(buttons, "_clock", lambda: now[0])
+    monkeypatch.setattr(
+        buttons, "_push_confirm",
+        lambda *a, **k: now.__setitem__(0, 110.0),
+    )
+    monkeypatch.setattr(secrets, "token_hex", lambda n=8: "abcd1234" * 2)
+
+    buttons.reset()
+    arm = read_arm(tmp_path / ARM_FILE)
+    assert arm is not None
+    assert arm.expires == 110.0 + WINDOW
+
+
+def test_mode_file_uses_data_dir(monkeypatch, tmp_path):
+    monkeypatch.setattr(buttons, "_data_dir", lambda: tmp_path)
+    assert buttons.mode_file() == tmp_path / MODE_FILE
