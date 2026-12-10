@@ -252,6 +252,8 @@ PiSugar 的套件用網址釘住（PiSugar 在 GitHub 的 release），`--refres
 | `gcal-epd.service`：抓日曆與天氣、畫面板 | 3 分鐘 | 被停掉；電源管理照一般刷新後的流程關機 |
 | `epd-power.service` 的準備步驟：用 RTC 設定時鐘、排程 | 2 分鐘 | 被停掉；Wi-Fi 設定與刷新照常進行 |
 | `epd-button@.service`：PiSugar 按鈕的動作（最多一次刷新） | 3 分鐘 | 被停掉；電源管理照一般刷新後的流程關機 |
+| `epd-factory-reset.service`：清除資料、刪 Wi‑Fi、重新開機 | 3 分鐘 | 被停掉；若只清到一半，可能需要再長按一次重置 |
+| `epd-reset-expire.service`：確認視窗，然後重畫一次 | 4 分鐘 | 被停掉；若仍持有確認檔會清掉，避免 path unit 反覆啟動 |
 | 在佇列中等待開始的刷新或更新檢查 | 上一個 unit 結束（或開機）後 5 分鐘 | 電源管理不再為它保持開機 |
 
 ### 頻道

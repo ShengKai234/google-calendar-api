@@ -267,3 +267,54 @@ def test_connect_failure_removes_profile_and_hides_password():
     assert PASSWORD not in str(e.value)
     deletes = fake.called("connection", "delete", "wifi-Home")
     assert len(deletes) == 2  # stale profile before, failed profile after
+
+
+# --- factory reset ---
+
+def test_delete_wifi_connections_deletes_all_wifi_including_ap_and_skips_others():
+    out = (
+        "11111111-1111-1111-1111-111111111111:802-11-wireless\n"
+        "22222222-2222-2222-2222-222222222222:802-11-wireless\n"  # e.g. epd-setup-ap
+        "33333333-3333-3333-3333-333333333333:802-3-ethernet\n"
+        "44444444-4444-4444-4444-444444444444:loopback\n"
+    )
+    fake = FakeNmcli([(("-t", "-f", "UUID,TYPE", "connection", "show"), 0, out, "")])
+    assert _nm(fake).delete_wifi_connections() == (2, 0)
+    assert fake.calls == [
+        ["nmcli", "-t", "-f", "UUID,TYPE", "connection", "show"],
+        ["nmcli", "connection", "delete", "uuid", "11111111-1111-1111-1111-111111111111"],
+        ["nmcli", "connection", "delete", "uuid", "22222222-2222-2222-2222-222222222222"],
+    ]
+
+
+def test_delete_wifi_connections_handles_escaped_colons():
+    """Terse nmcli output escapes ':' inside fields; split_terse unescapes them."""
+    out = r"uuid\:with\:colons:802-11-wireless" + "\n"
+    fake = FakeNmcli([(("-t", "-f", "UUID,TYPE", "connection", "show"), 0, out, "")])
+    assert _nm(fake).delete_wifi_connections() == (1, 0)
+    assert fake.called("connection", "delete", "uuid", "uuid:with:colons")
+
+
+def test_delete_wifi_connections_continues_when_one_delete_fails():
+    out = (
+        "uuid-1:802-11-wireless\n"
+        "uuid-2:802-11-wireless\n"
+        "uuid-3:802-11-wireless\n"
+    )
+    fake = FakeNmcli([
+        (("-t", "-f", "UUID,TYPE", "connection", "show"), 0, out, ""),
+        (("connection", "delete", "uuid", "uuid-2"), 4, "", "Error: busy"),
+    ])
+    assert _nm(fake).delete_wifi_connections() == (2, 1)
+    assert fake.called("connection", "delete", "uuid") == [
+        ["nmcli", "connection", "delete", "uuid", "uuid-1"],
+        ["nmcli", "connection", "delete", "uuid", "uuid-2"],
+        ["nmcli", "connection", "delete", "uuid", "uuid-3"],
+    ]
+
+
+def test_delete_wifi_connections_show_failure_returns_zero_one():
+    fake = FakeNmcli([(("-t", "-f", "UUID,TYPE", "connection", "show"), 1, "", "boom")])
+    assert _nm(fake).delete_wifi_connections() == (0, 1)
+    assert not fake.called("connection", "delete")
+

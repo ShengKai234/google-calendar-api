@@ -44,7 +44,7 @@ print(pending_feeds_path(feeds_file(load_config())))')"
 SCHEDULE_FILE="$(cd "$PROJECT_DIR" && "$PYTHON" -c \
     'from gcal_epd.config import schedule_file, load_config; print(schedule_file(load_config()))')"
 
-for value in "$PROJECT_DIR" "$FEEDS_FILE" "$PENDING_FILE" "$SCHEDULE_FILE"; do
+for value in "$PROJECT_DIR" "$DATA_DIR" "$FEEDS_FILE" "$PENDING_FILE" "$SCHEDULE_FILE"; do
     case "$value" in
         *[[:space:]]*|*"|"*)
             echo "Error: '$value' contains a space or '|'; systemd units cannot use it as is."
@@ -66,6 +66,7 @@ install_unit() {
     rendered="$(sed -e '1,2{/^# /d;}' \
                     -e "s|@PROJECT_DIR@|$PROJECT_DIR|g" \
                     -e "s|@USER@|$RUN_USER|g" \
+                    -e "s|@DATA_DIR@|$DATA_DIR|g" \
                     -e "s|@FEEDS_FILE@|$FEEDS_FILE|g" \
                     -e "s|@PENDING_FILE@|$PENDING_FILE|g" \
                     -e "s|@SCHEDULE_FILE@|$SCHEDULE_FILE|g" \
@@ -91,7 +92,13 @@ install_unit epd-power-schedule.service
 install_unit epd-power-schedule.path
 # The PiSugar's custom button: pisugar-server starts an instance per action.
 install_unit epd-button@.service
-echo "      Installed $SERVICE_NAME.service/.timer, epd-wifi-setup, epd-feed-setup, epd-power and epd-button@"
+# Long-press factory reset: path units watch DATA_DIR; the root oneshot
+# clears data and Wi-Fi, the app-user oneshot ends the confirm window.
+install_unit epd-factory-reset.service
+install_unit epd-factory-reset.path
+install_unit epd-reset-expire.service
+install_unit epd-reset-armed.path
+echo "      Installed $SERVICE_NAME.service/.timer, epd-wifi-setup, epd-feed-setup, epd-power, epd-button@ and factory-reset paths"
 # Over-the-air updates replace an installed release (RELEASE marks one);
 # a git checkout is updated with git, so it gets no update check.
 if [ -f "$PROJECT_DIR/RELEASE" ]; then
@@ -122,6 +129,7 @@ sudo systemctl enable epd-power.service
 # waits out a running update and the refresh that follows it.
 sudo systemctl try-restart epd-power.service
 sudo systemctl enable --now epd-power-schedule.path
+sudo systemctl enable --now epd-factory-reset.path epd-reset-armed.path
 # The timer follows the power schedule's times from now on, not just after a boot.
 (cd "$PROJECT_DIR" && sudo env PYTHONDONTWRITEBYTECODE=1 "$PYTHON" -m gcal_epd.power_manager apply-schedule) \
     || echo "      Warning: could not apply the power schedule to $SERVICE_NAME.timer"

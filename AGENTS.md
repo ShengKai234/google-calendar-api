@@ -63,7 +63,7 @@ everything about installing it.
   queued (power_policy.QUEUE_WAIT). Run-time limits (TimeoutStartSec, from
   each unit's own start): epd-update 15 min (stopped: back to the running
   release, one failed try), gcal-epd 3 min, epd-power's setup 2 min,
-  epd-button@ 3 min.
+  epd-button@ 3 min, epd-factory-reset 3 min, epd-reset-expire 4 min.
 - The PiSugar's custom button: pisugar-server (root) only runs
   `systemctl start --no-block epd-button@<action>.service`
   (gcal_epd.buttons; set up by `power_manager buttons`). Every push to the
@@ -73,4 +73,10 @@ everything about installing it.
   The switch takes the panel lock too, and a refresh rechecks the mode
   under it before drawing, so a calendar fetched before a press is never
   drawn after it. A feed checks it again before logging its name.
-  Double press: redraw what is showing.
+  Double press: redraw what is showing. Long press: factory reset — first
+  press draws a confirm screen and arms a 15 s window (from when the
+  screen finishes); second long press within the window writes
+  `factory_reset.request` for root `epd-factory-reset.service` (clears
+  data and Wi-Fi, reboots into setup). Single/double while armed, or the
+  expire oneshot after the window, cancel and redraw. Wait for the confirm
+  screen; presses while it draws are ignored.

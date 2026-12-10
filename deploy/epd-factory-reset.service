@@ -1,0 +1,21 @@
+# Template — deploy/install.sh fills in @PROJECT_DIR@, @USER@ and @DATA_DIR@.
+# Install with that script; a copy made by hand will not start.
+[Unit]
+Description=e-Paper factory reset (clear data, wipe Wi-Fi, reboot)
+# Started by epd-factory-reset.path when the app user writes
+# DATA_DIR/factory_reset.request after two confirming long presses.
+# Root does one fixed job: re-validate the request, delete only direct
+# children of DATA_DIR, delete saved Wi-Fi, reboot into first-run setup.
+# No sudoers or polkit: the trigger is a file the app user already owns.
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=@PROJECT_DIR@
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=@PROJECT_DIR@/.venv/bin/python -m gcal_epd.factory_reset
+# Clear request, draw "Resetting...", delete targets, wipe Wi-Fi, reboot.
+TimeoutStartSec=3min
+Restart=no
+StandardOutput=journal
+StandardError=journal

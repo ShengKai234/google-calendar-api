@@ -12,9 +12,19 @@ from gcal_epd.infrastructure.power.system import System
 
 # The PiSugar button's actions (deploy/epd-button@.service) redraw the
 # panel too: the Pi stays on while one runs, and grace counts from its end.
-BUTTON_UNITS = ("epd-button@refresh.service", "epd-button@privacy.service")
-REFRESH_UNITS = ("gcal-epd.service", "epd-feed-setup.service") + BUTTON_UNITS
-SETUP_UNITS = ("epd-wifi-setup.service",)
+# epd-reset-expire.service holds the Pi on through the confirm window, and
+# epd-factory-reset.service is treated like setup so power-off waits for it.
+BUTTON_UNITS = (
+    "epd-button@refresh.service",
+    "epd-button@privacy.service",
+    "epd-button@reset.service",
+)
+REFRESH_UNITS = (
+    "gcal-epd.service",
+    "epd-feed-setup.service",
+    "epd-reset-expire.service",
+) + BUTTON_UNITS
+SETUP_UNITS = ("epd-wifi-setup.service", "epd-factory-reset.service")
 UPDATE_UNIT = "epd-update.service"
 
 
