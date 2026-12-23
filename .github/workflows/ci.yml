@@ -34,3 +34,21 @@ jobs:
       # Warning level: setup.sh sources the venv it creates at run time,
       # which shellcheck can only report as info (SC1091).
       - run: shellcheck --severity=warning deploy/*.sh deploy/*/*.sh
+
+  # Whole history, every branch. .gitleaks.toml adds the private calendar
+  # feed addresses, which gitleaks' own rules do not know.
+  secret-scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: >
+          docker run --rm
+          -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*'
+          -v "$GITHUB_WORKSPACE:/repo:ro" -w /repo
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git --config /repo/.gitleaks.toml --redact --no-banner

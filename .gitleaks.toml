@@ -1,0 +1,19 @@
+# Secret scan rules (CI job "secret-scan"): gitleaks' defaults plus the
+# private calendar feed addresses this project handles. Such an address is a
+# bearer token: whoever has it can read the calendar.
+title = "e-pages"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "google-private-ical-url"
+description = "Google Calendar secret iCal address"
+regex = '''calendar\.google\.com/calendar/ical/[^/\s"']+/private-([0-9a-f]{32})/'''
+keywords = ["/private-"]
+
+[[rules]]
+id = "icloud-published-calendar-url"
+description = "iCloud published calendar address"
+regex = '''caldav\.icloud\.com/published/2/([A-Za-z0-9_-]{40,})'''
+keywords = ["icloud.com/published"]
